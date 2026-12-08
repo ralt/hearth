@@ -1,0 +1,57 @@
+(in-package :hearth)
+
+(defun public-key-lines (text)
+  (remove "" (uiop:split-string text :separator '(#\Newline)) :test #'equal))
+
+(defun bootstrap-configuration-text (text machine name keys)
+  "Preserve administrator code/comments while recording explicit bootstrap fields."
+  (let* ((*package* (find-package :hearth-user)) (*read-eval* nil) (*print-case* :downcase)
+         (fields (append (unless (equal (machine-name machine) name) (list :name name))
+                         (unless (equal (machine-administrators machine) keys) (list :administrators (list 'quote keys)))))
+         (start 0) (end 0) (form nil) (eof (gensym)))
+    (unless fields (return-from bootstrap-configuration-text text))
+    (with-input-from-string (stream text)
+      (loop for before = (file-position stream) for value = (read stream nil eof) until (eq value eof)
+            do (setf start before end (file-position stream) form value)))
+    (let ((opening
+            (when (consp form)
+              (loop for position = (position #\( text :start start :end end)
+                      then (position #\( text :start (1+ position) :end end)
+                    while position
+                    when (handler-case
+                             (multiple-value-bind (candidate after) (read-from-string text nil eof :start position :end end)
+                               (and (= after end) (equal candidate form)))
+                           (error () nil)) return position))))
+      (if (and opening (eq (first form) 'machine)
+               (loop for key in fields by #'cddr never (member key (rest form))))
+          (let ((head-end (nth-value 1 (read-from-string text nil eof :start (1+ opening)))))
+            (concatenate 'string (subseq text 0 head-end)
+                         (format nil "~{~S ~S ~}" fields) (subseq text head-end)))
+          (concatenate 'string (subseq text 0 start) "(configure-machine " (subseq text start end)
+                       (format nil " ~{~S ~S~^ ~})" fields) (subseq text end))))))
+
+(defun record-bootstrap-configuration (root repository machine name keys)
+  (let* ((revision (repository-head repository))
+         (source (merge-pathnames "hearth.lisp" (checkout-revision root repository revision)))
+         (before (uiop:read-file-string source))
+         (after (bootstrap-configuration-text before machine name keys)))
+    (when (equal before after) (return-from record-bootstrap-configuration machine))
+    (let* ((edit (merge-pathnames "bootstrap-edit/" root))
+           (git (append '("git") (trusted-git-options repository) (list "--git-dir" (namestring repository)))))
+      (when (probe-file edit)
+        (host-command (append git (list "worktree" "remove" "--force" (namestring edit)))))
+      (unwind-protect
+           (progn
+             (host-command (append git (list "worktree" "add" "--detach" (namestring edit) revision)))
+             (write-text-file (merge-pathnames "hearth.lisp" edit) after)
+             (load-configuration (merge-pathnames "hearth.lisp" edit))
+             (let ((local (append '("git") (trusted-git-options edit))))
+               (host-command (append local '("add" "hearth.lisp")) :directory edit)
+               (host-command (append local '("-c" "user.name=Hearth" "-c" "user.email=hearth@localhost"
+                                             "commit" "-m" "Record the machine name and administrator keys")) :directory edit)
+               (let ((next (string-trim '(#\Newline) (uiop:run-program (append local '("rev-parse" "HEAD"))
+                                                                     :directory edit :output :string))))
+                 (host-command (append git (list "update-ref" "refs/heads/main" next revision))))))
+        (when (probe-file edit)
+          (host-command (append git (list "worktree" "remove" "--force" (namestring edit))) :check nil))))
+    (load-configuration (merge-pathnames "hearth.lisp" (checkout-revision root repository (repository-head repository))))))

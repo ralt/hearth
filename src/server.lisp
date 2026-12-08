@@ -53,7 +53,7 @@
     (when (equal (hunchentoot:get-parameter "download") "1")
       (setf (hunchentoot:header-out "Content-Disposition")
             (format nil "attachment; filename=hearth-~A.log" name)))
-    (uiop:run-program (list "journalctl" "--unit" (application-unit-name name)
+    (uiop:run-program (list "journalctl" "--unit" (if (service-run service) (application-unit-name name) "nginx.service")
                             "--no-pager" "--lines" "1000" "--output" "short-iso") :output :string)))
 
 (defun escape-html (value)

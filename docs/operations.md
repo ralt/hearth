@@ -21,23 +21,68 @@ Bootstrap commits an initial `hearth.lisp` with explicit network openings and
 enables default-deny incoming/outgoing firewall policy, key-only SSH, and
 Fail2ban. See [network and SSH protection](security.md) before changing openings.
 
-The repository is `/var/lib/hearth/repository.git`. It uses ordinary root
-OpenSSH access, so the administrator's existing public keys also authorize Git:
+The repository is `/var/lib/hearth/repository.git`, owned by a dedicated `git`
+account. Bootstrap authorizes Git using the public keys in
+`/root/.ssh/authorized_keys` by default:
 
 ```sh
-git clone root@server:/var/lib/hearth/repository.git maple
+git clone git@server:vm.git maple
 ```
 
 Private keys stay with their owners. The server's SSH host key is a separate
-identity. Automated root-key rotation from the configuration isn't implemented.
+identity. Bootstrap records the name and imported public keys in `hearth.lisp`.
+
+The Git account accepts only Git upload/receive commands for `vm.git`. Shells,
+SFTP, PTYs, and forwarding are disabled. The root controller performs machine
+management; application services retain their separate users. Push access still
+grants administrative authority through the trusted machine configuration.
+
+To import another public-key file, use
+`sudo hearth bootstrap --git-authorized-keys /path/to/authorized_keys`.
+This records the imported list in a new Git commit. Ordinary repeated bootstrap
+uses the list already declared in Git, so removing a key is not undone by an
+older copy in `/root/.ssh/authorized_keys`. Key restrictions such as `from=` are
+preserved; forced-command keys are rejected rather than granting broader access.
+
+Manage access by editing the machine's `:administrators` list:
+
+```lisp
+:administrators '("ssh-ed25519 AAAA... alice-laptop"
+                  "ssh-ed25519 AAAA... bob-laptop")
+```
+
+Use complete public-key lines from the administrators' `.pub` files. A push
+updates access for both root SSH and Git. Add a replacement key, verify access
+with it, then remove the old key in another commit. An empty administrator list
+is rejected. Hearth writes managed authorization files under `/etc/hearth/`;
+the original `/root/.ssh/authorized_keys` file is retained but no longer grants
+additional access once the declared list manages root authentication.
+
+On an existing machine, `sudo hearth bootstrap` reuses its name. For a 0.2.0
+installation, upgrade the package and rerun bootstrap; repository history and
+root SSH keys are preserved. Update an existing checkout with
+`git remote set-url origin git@server:vm.git`, then `git pull --ff-only` to pick
+up the bootstrap commit. The package upgrade pauses the
+controller to prevent the old image overwriting its replacement. Applications
+keep running; bootstrap resumes the controller. Upgrade Hearth from an
+administrator session, rather than from inside its own maintenance process.
 
 ## Deploy the whole machine
 
 Add an application and edit the existing `hearth.lisp` on the repository's main branch, then push.
-The post-receive hook sends a notification to a root-only local Unix socket.
+The root-owned post-receive hook runs as `git` and sends a notification to a
+local Unix socket accessible only to root and the Git transport group.
 The running controller snapshots the exact commit into a Git worktree, plans
 changes, and reconciles the machine. Git acceptance and deployment success are
 separate states. Another push during a build is reconciled afterward.
+
+Before accepting a change to `main`, the pre-receive hook evaluates its
+`hearth.lisp` as the restricted Git user. Syntax, schema, public-key entries,
+working directories, and an SSH-preserving firewall policy are checked. Invalid
+changes and deletion of `main` are rejected without advancing the branch.
+Feature branches can contain work in progress. This validates trusted
+administrator code; it is not a sandbox. Builds and runtime health checks still
+happen after acceptance and can report a separate deployment failure.
 
 Reconciliation also runs at startup and maintenance deadlines, with periodic
 rechecks of outstanding work. The hook isn't the only opportunity to deploy.
@@ -94,6 +139,137 @@ with the declared ports or domains. Removing a route stops serving it and
 archives its renewal configuration under `/var/lib/hearth/retired-certificates/`.
 Certificates and private keys remain on disk. Re-adding a domain restores its
 renewal configuration.
+
+## Declare applications and workers
+
+`hearth.lisp` returns one `machine`. Its `:services` list can contain multiple
+applications and workers in the same repository. Each receives its own release
+directory and, when it has a `:run` command, a systemd unit. The
+[configuration reference](https://margaine.com/hearth/reference.html) lists every field.
+
+![The configuration reference on Hearth's website](images/configuration-reference.png)
+
+### Working directory, user, and commands
+
+```lisp
+(service "api"
+ :user "api"
+ :directory "apps/api"
+ :packages '("build-essential" "libssl-dev")
+ :build '(("make"))
+ :run '("./bin/api" "--listen" "127.0.0.1:8080")
+ :port 8080
+ :hostname "api.example.com"
+ :state-directory "/var/lib/api")
+```
+
+This example assumes the repository contains `apps/api/Makefile` and the build
+creates `apps/api/bin/api`. Both the build and running process use `apps/api`
+inside the release as their working directory. `:directory` defaults to `"."`,
+the repository root. It must be relative, must already exist in the source,
+and cannot escape the release through `..` or a directory symlink.
+
+The service's user defaults to its name, so `:user "api"` is optional here.
+Hearth creates a system account if needed, with no interactive login shell.
+Build commands and the running application use that account. The Git transport
+account is reserved and cannot be used for applications. After building, Hearth
+makes the release root-owned so the application cannot rewrite its installed code.
+
+`:build` is a list of argument arrays, executed in order. `:run` is one argument
+array. Shell syntax is not interpreted: `"cd"`, `"&&"`, and `"$HOME"` are not
+special arguments. Choose `:directory` for the working directory. If a build
+genuinely needs a shell, request it explicitly, for example
+`:build '(("/bin/sh" "-c" "make clean && make"))`.
+
+An absolute executable such as `/usr/bin/node` runs that Debian-provided program.
+A relative executable such as `./bin/api` resolves under the working directory.
+`:packages` declares Debian build and runtime requirements; it does not install
+language dependencies from a remote registry. Those belong in explicit build
+commands, and their network access must be allowed in the machine's firewall.
+
+`:port` tells Hearth where to check the application over HTTP on localhost.
+The application must actually bind there; Hearth does not inject a port into
+its environment or rewrite its command. A public hostname requires explicit
+firewall openings and, for automatic HTTPS, the machine's ACME email address.
+Failed activation health checks attempt to restore the previous release.
+
+### Serve a static site directly with Nginx
+
+```lisp
+(service "docs"
+ :directory "sites/docs"
+ :hostname "docs.example.com"
+ :locations '(("/" :root "public")))
+```
+
+Put the site's files under `sites/docs/public/`, including `index.html`.
+No application process or localhost port is needed: Debian's Nginx serves the
+files from the built release. If a site generator is needed, add `:packages`
+and `:build` commands just as for another application. Build output can create
+the public directory; the service's working directory must exist in Git.
+
+Locations map directly to Nginx prefix `location` blocks. `:root` has Nginx's
+meaning: the request URI is appended to that directory, relative to the
+service's working directory. A missing file returns 404; it does not silently
+fall through to an application. Directory indexes use `index.html`; directory
+listings, dotfile serving, and symlink serving are disabled for static locations.
+Only explicitly exported trees become readable by the web worker.
+
+### Serve assets with Nginx and proxy the application
+
+```lisp
+(service "web"
+ :directory "apps/web"
+ :packages '("nodejs" "npm")
+ :build '(("npm" "ci"))
+ :run '("/usr/bin/node" "server.js")
+ :port 3000
+ :hostname "www.example.com"
+ :locations '(("/assets/" :root "public")
+              ("/" :proxy t)))
+```
+
+The Node server must listen on `127.0.0.1:3000`. `/assets/logo.svg` reads
+`apps/web/public/assets/logo.svg`; other requests reach the application with
+their URI unchanged. The longest matching prefix wins, as in Nginx. Each
+declared location is either `:root` or `:proxy`, and paths begin and end with
+`/`. If `:locations` is omitted, the whole hostname proxies to `:port`.
+WebSocket upgrades are forwarded. There are no PHP-specific rules or implicit
+rewrite/fallback behavior.
+
+### A worker with persistent data
+
+```lisp
+(service "worker"
+ :directory "jobs/processor"
+ :packages '("python3")
+ :run '("/usr/bin/python3" "worker.py" "--data-dir" "/var/lib/worker")
+ :state-directory "/var/lib/worker")
+```
+
+This is a long-running worker, with no public hostname or HTTP health check.
+Its standard output and error go to `hearth-worker.service` in the journal.
+Failures restart after three seconds; a successful exit stops the process.
+Scheduled jobs and one-shot task definitions are not implemented yet.
+
+The state directory is created with mode 0750 and owned by the application
+user. It is not the working directory, and no environment variable is injected
+for it. Pass its path to the application, as above. Releases are replaceable;
+data belongs in the state directory. Removing a service preserves its data and
+old releases. Backups and database migration recipes remain your responsibility
+in this preview; a systemd-unit rollback does not reverse data changes.
+
+### Logs and useful commands
+
+```sh
+systemctl status hearth-api.service
+journalctl -u hearth-api.service -f
+systemctl show hearth-api.service -p User -p WorkingDirectory -p ExecStart
+```
+
+The operations view offers the latest application journal entries and a download
+link. A static-only site has no application journal; its export uses the shared
+Nginx service journal. HTTP access/error logs are in `/var/log/nginx/`.
 
 ## Inspect the machine
 

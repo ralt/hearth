@@ -22,7 +22,7 @@
       (aref received 0))))
 
 (defun notify (&key (state-root #P"/var/lib/hearth/"))
-  "Signal the running controller through a root-only local socket."
+  "Signal the running controller through its local notification socket."
   (let ((socket (make-instance 'sb-bsd-sockets:local-socket :type :stream)))
     (unwind-protect
          (progn
@@ -50,8 +50,9 @@
   (let ((checkout (merge-pathnames (format nil "checkouts/~A/" revision) root)))
     (unless (probe-file (merge-pathnames ".git" checkout))
       (ensure-directories-exist (merge-pathnames "checkouts/" root))
-      (host-command (list "git" "--git-dir" (namestring repository) "worktree" "add" "--detach"
-                          (namestring checkout) revision)))
+      (host-command (append '("git") (trusted-git-options repository)
+                            (list "--git-dir" (namestring repository) "worktree" "add" "--detach"
+                                  (namestring checkout) revision))))
     checkout))
 
 (defun reconcile-repository ()
@@ -130,7 +131,9 @@
       (delete-file path))
     (setf *notification-socket* (make-instance 'sb-bsd-sockets:local-socket :type :stream))
     (sb-bsd-sockets:socket-bind *notification-socket* path)
-    (sb-posix:chmod path #o600)
+    (let ((group (git-transport-group *management-root*)))
+      (when group (sb-posix:chown path 0 group))
+      (sb-posix:chmod path (if group #o660 #o600)))
     (sb-bsd-sockets:socket-listen *notification-socket* 8))
   (handler-case
       (progn
@@ -141,31 +144,30 @@
     (error (condition) (stop-management) (stop-server) (error condition)))
   *http-server*)
 
-(defun initial-machine-configuration (name release ports)
-  (format nil "(in-package :hearth-user)~%~%;; Every opening is explicit. Remove or add rules here, then push.~%(machine :name ~S :release ~S~% :firewall (firewall :incoming '(~{(:tcp ~D)~^ ~})~%                     :outgoing '((:udp 53) (:tcp 53) (:tcp 80) (:tcp 443) (:udp 123))))~%"
-          name release ports))
+(defun initial-machine-configuration (name release ports &optional keys)
+  (format nil "(in-package :hearth-user)~%~%;; Every opening is explicit. Remove or add rules here, then push.~%(machine :name ~S :release ~S~%~A :firewall (firewall :incoming '(~{(:tcp ~D)~^ ~})~%                     :outgoing '((:udp 53) (:tcp 53) (:tcp 80) (:tcp 443) (:udp 123))))~%"
+          name release (if keys (format nil " :administrators '~S~%" keys) "") ports))
 
-(defun bootstrap-repository (root repository name release)
+(defun bootstrap-repository (root repository name release &optional keys)
   (unless (handler-case (repository-head repository) (uiop:subprocess-error () nil))
     (let ((checkout (merge-pathnames "initial-configuration/" root)))
       (ensure-directories-exist checkout)
       (host-command (list "git" "init" "-b" "main" (namestring checkout)))
       (write-text-file (merge-pathnames "hearth.lisp" checkout)
-                       (initial-machine-configuration name release (ssh-listening-ports)))
+                       (initial-machine-configuration name release (ssh-listening-ports) keys))
       (host-command '("git" "add" "hearth.lisp") :directory checkout)
       (host-command '("git" "-c" "user.name=Hearth" "-c" "user.email=hearth@localhost"
                        "commit" "-m" "Give this pet a name and explicit network policy") :directory checkout)
       (host-command (list "git" "push" (namestring repository) "HEAD:main") :directory checkout)))
   (load-configuration (merge-pathnames "hearth.lisp" (checkout-revision root repository (repository-head repository)))))
 
-(defun bootstrap (&key name (state-root #P"/var/lib/hearth/"))
+(defun bootstrap-install (name root key-source public-keys)
   "Install Hearth on a dedicated Debian VM. Existing root SSH access is retained."
   (unless (zerop (sb-posix:geteuid)) (error "Bootstrapping a machine requires root."))
   (unless name (error "Every pet needs a name. Use hearth bootstrap --name Maple."))
   (validate-machine-name name)
   (observe-debian)
-  (let* ((root (uiop:ensure-directory-pathname state-root))
-         (repository (merge-pathnames "repository.git/" root)))
+  (let* ((repository (merge-pathnames "repository.git/" root)) (machine nil))
     (unless (and (uiop:absolute-pathname-p root) (single-line-p (namestring root)))
       (error "State root must be an absolute single-line path."))
     (ensure-directories-exist root)
@@ -176,32 +178,67 @@
     (apply #'apt-command "install" '("git" "curl" "ca-certificates" "sbcl" "build-essential" "libssl-dev"
                                      "nftables" "fail2ban" "python3-systemd" "openssh-server"))
     (unless (probe-file (merge-pathnames "HEAD" repository)) (initialize-repository repository))
-    (let* ((*apply-root* root)
-           (machine (bootstrap-repository root repository name (os-release-value "VERSION_CODENAME"))))
+    (let* ((*apply-root* root))
+      (setf machine (bootstrap-repository root repository name (os-release-value "VERSION_CODENAME") (public-key-lines public-keys)))
+      (setf machine (record-bootstrap-configuration root repository machine name (public-key-lines public-keys)))
       (check-firewall-management-access (machine-firewall machine))
       (apply-firewall (machine-firewall machine))
       (apply-ssh-protection (machine-ssh-protection machine)))
     (let* ((current (truename sb-ext:*runtime-pathname*))
-           (target (if (equal (namestring current) "/usr/bin/hearth") #P"/usr/bin/hearth"
-                       #P"/usr/local/bin/hearth")))
+           (target (cond ((equal (namestring current) "/usr/bin/hearth") #P"/usr/bin/hearth")
+                         ((probe-file (merge-pathnames "controller-location.sexp" root)) (controller-location root))
+                         (t #P"/usr/local/bin/hearth")))
+           (temporary (make-pathname :type "new" :defaults target)))
       (write-observation (merge-pathnames "controller-location.sexp" root) (list :path (namestring target)))
-      (unless (and (probe-file target) (equal current (truename target)))
-        (let ((temporary #P"/usr/local/bin/hearth.new"))
-          (ensure-directories-exist temporary)
-          (uiop:copy-file current temporary) (sb-posix:chmod temporary #o755)
-          (uiop:rename-file-overwriting-target temporary (exact-target-pathname target)))))
-    (write-text-file (merge-pathnames "hooks/post-receive" repository)
-                     (format nil "#!/bin/sh~%exec ~A notify --state-root ~A~%"
-                             (shell-word (namestring (controller-location root))) (shell-word (namestring root))) :mode #o755)
+      ;; Copy the image actually executing, even if an older daemon replaced
+      ;; its pathname while this upgrade waited for the apply lock.
+      (ensure-directories-exist temporary)
+      (host-command (list "install" "-m" "0755" (format nil "/proc/~D/exe" (sb-posix:getpid)) (namestring temporary)))
+      (uiop:rename-file-overwriting-target temporary (exact-target-pathname target)))
+    (install-git-transport root repository key-source public-keys)
+    (when (machine-administrators machine) (apply-administrators machine root))
     (write-text-file #P"/etc/systemd/system/hearth.service"
                      (format nil "[Unit]~%Description=Hearth machine caretaker~%After=network-online.target hearth-firewall.service~%Wants=network-online.target~%Requires=hearth-firewall.service~%~%[Service]~%Type=simple~%ExecStart=~A manage --state-root ~A~%Restart=on-failure~%RestartSec=5~%KillMode=control-group~%TimeoutStopSec=180~%~%[Install]~%WantedBy=multi-user.target~%"
                              (unit-argument (namestring (controller-location root))) (unit-argument (namestring root))))
     (host-command '("systemctl" "daemon-reload"))
     (host-command '("systemctl" "enable" "hearth.service"))
     (host-command '("systemctl" "restart" "hearth.service"))
-    (format t "~&~A has a home with Hearth.~%Push a main branch with hearth.lisp to root@YOUR-SERVER:~A~%"
-            name repository)
+    (format t "~&~A has a home with Hearth.~%Git: git@YOUR-SERVER:vm.git~%Administrator public keys: ~A~%"
+            name key-source)
     :ready))
+
+(defun bootstrap (&key name (state-root #P"/var/lib/hearth/") git-authorized-keys)
+  "Bootstrap or migrate without changing repository history or root SSH keys."
+  (unless (zerop (sb-posix:geteuid)) (error "Bootstrapping a machine requires root."))
+  (let* ((root (uiop:ensure-directory-pathname state-root))
+         (identity (merge-pathnames "identity.sexp" root)))
+    (unless (and (single-line-p (namestring root)) (uiop:absolute-pathname-p root))
+      (error "State root must be an absolute single-line path."))
+    (ensure-directories-exist root)
+    (with-open-file (lock (merge-pathnames "apply.lock" root) :direction :output
+                            :if-exists :append :if-does-not-exist :create)
+        (sb-posix:lockf (sb-sys:fd-stream-fd lock) sb-posix:f-lock 0)
+        (unwind-protect
+             (let* ((repository (merge-pathnames "repository.git/" root))
+                    (revision (when (probe-file (merge-pathnames "HEAD" repository))
+                                (handler-case (repository-head repository) (uiop:subprocess-error () nil))))
+                    (machine (when revision (load-configuration (merge-pathnames "hearth.lisp" (checkout-revision root repository revision)))))
+                    (display-name (or name (when (probe-file identity) (getf (read-observation identity) :name))
+                                      (when machine (machine-name machine)))))
+               (unless display-name (error "Every pet needs a name. On first bootstrap, use --name NAME."))
+               (validate-machine-name display-name)
+               ;; Validate keys before changing SSH or stopping the controller.
+               (multiple-value-bind (key-source public-keys)
+                   (if (and (not git-authorized-keys) machine (machine-administrators machine))
+                       (values (namestring *administrator-keys-file*) (validate-git-public-keys (administrator-keys-text machine)))
+                       (bootstrap-key-source root git-authorized-keys))
+                 (let ((running (system-active-p "hearth.service")))
+                   (when running (host-command '("systemctl" "stop" "hearth.service")))
+                   (handler-case (bootstrap-install display-name root key-source public-keys)
+                     (error (condition)
+                       (when running (host-command '("systemctl" "start" "hearth.service") :check nil))
+                       (error condition))))))
+          (sb-posix:lockf (sb-sys:fd-stream-fd lock) sb-posix:f-ulock 0)))))
 
 (defun shell-word (value)
   "Quote a literal generated hook argument. Client commands never reach this."

@@ -1,6 +1,6 @@
 (asdf:defsystem "hearth"
   :description "A live Common Lisp caretaker for a Debian machine."
-  :version "0.2.0"
+  :version "0.3.0"
   :license "GPL-3.0-only"
   :depends-on ("uiop" "hunchentoot" "local-time" "swank" "sb-posix" "sb-bsd-sockets")
   :serial t
@@ -11,10 +11,15 @@
                (:file "src/debian")
                (:file "src/git")
                (:file "src/apply")
+               (:file "src/static")
                (:file "src/firewall")
                (:file "src/protection")
+               (:file "src/git-access")
+               (:file "src/administrators")
+               (:file "src/receive")
                (:file "src/routing")
                (:file "src/server")
+               (:file "src/bootstrap-config")
                (:file "src/manage")
                (:file "src/main"))
   :in-order-to ((test-op (test-op "hearth/tests"))))
@@ -29,4 +34,4 @@
   :depends-on ("hearth/tests" "cl-ppcre")
   :serial t
   :components ((:file "tools/core") (:file "tools/site") (:file "tools/smoke") (:file "tools/vm")
-               (:file "tools/apt") (:file "tools/routing-vm") (:file "tools/security-vm")))
+               (:file "tools/apt") (:file "tools/routing-vm") (:file "tools/security-vm") (:file "tools/git-vm") (:file "tools/apps-vm")))

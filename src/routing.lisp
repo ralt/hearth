@@ -27,16 +27,34 @@
   (when (public-services machine)
     (list :services (loop for service in (public-services machine)
                          collect (list :hostname (service-hostname service) :port (service-port service)
-                                       :tls (service-tls service)))
+                                       :tls (service-tls service) :locations (copy-tree (service-locations service))))
           :acme-email (when (tls-services machine) (machine-acme-email machine))
           :acme-directory (when (tls-services machine) (machine-acme-directory machine)))))
 
-(defun render-proxy-location (service stream scheme)
-  (format stream "    location / {~%        proxy_pass http://127.0.0.1:~D;~%" (service-port service))
+(defun render-proxy-location (service stream scheme &optional (path "/"))
+  (format stream "    location ~A {~%        proxy_pass http://127.0.0.1:~D;~%" path (service-port service))
   ;; Debian 12/13 need explicit HTTP/1.1 for WebSocket upgrade forwarding.
   (format stream "        proxy_http_version 1.1;~%        proxy_set_header Host $host;~%        proxy_set_header X-Real-IP $remote_addr;~%        proxy_set_header X-Forwarded-For $remote_addr;~%        proxy_set_header X-Forwarded-Proto ~A;~%        proxy_set_header Upgrade $http_upgrade;~%        proxy_set_header Connection $hearth_connection_upgrade;~%    }~%" scheme))
 
-(defun render-routing (machine &key (available-certificates :all))
+(defun nginx-argument (value)
+  (with-output-to-string (stream)
+    (write-char #\" stream)
+    (loop for char across value do (when (find char '(#\" #\\ #\$)) (write-char #\\ stream)) (write-char char stream))
+    (write-char #\" stream)))
+
+(defun render-service-locations (service stream scheme releases)
+  (if (null (service-locations service)) (render-proxy-location service stream scheme)
+      (dolist (location (service-locations service))
+        (if (eq :proxy (second location))
+            (render-proxy-location service stream scheme (first location))
+            (let* ((record (find (service-name service) releases :key (lambda (x) (getf x :name)) :test #'equal))
+                   (release (or (getf record :release) (format nil "/var/lib/hearth/pending/~A/" (service-name service))))
+                   (working (merge-pathnames (uiop:ensure-directory-pathname (service-directory service)) release))
+                   (root (merge-pathnames (uiop:ensure-directory-pathname (third location)) working)))
+              (format stream "    location ~A {~%        root ~A;~%        index index.html;~%        autoindex off;~%        disable_symlinks on;~%        location ~A { return 404; }~%    }~%"
+                      (first location) (nginx-argument (namestring root)) "~ (^|/)\\."))))))
+
+(defun render-routing (machine &key (available-certificates :all) (releases (getf *apply-state* :services)))
   "Render only Hearth's Nginx fragment. Pending certificates never expose an HTTP application."
   (when (public-services machine)
     (with-output-to-string (stream)
@@ -49,7 +67,7 @@
           (format stream "server {~%    listen 80;~%    listen [::]:80;~%    server_name ~A;~%" hostname)
           (when tls
             (format stream "    location ^~~ /.well-known/acme-challenge/ {~%        root ~A;~%        try_files $uri =404;~%    }~%" (namestring *acme-root*)))
-          (cond ((not tls) (render-proxy-location service stream "http"))
+          (cond ((not tls) (render-service-locations service stream "http" releases))
                 (ready (format stream "    location / { return 308 https://~A$request_uri; }~%" hostname))
                 (t (format stream "    location / { return 503; }~%")))
           (format stream "}~%")
@@ -57,7 +75,7 @@
             (format stream "server {~%    listen 443 ssl;~%    listen [::]:443 ssl;~%    server_name ~A;~%    ssl_certificate ~A;~%    ssl_certificate_key ~A;~%    ssl_protocols TLSv1.2 TLSv1.3;~%"
                     hostname (namestring (certificate-path hostname "fullchain.pem"))
                     (namestring (certificate-path hostname "privkey.pem")))
-            (render-proxy-location service stream "https")
+            (render-service-locations service stream "https" releases)
             (format stream "}~%")))))))
 
 (defun unit-enabled-p (name)
@@ -67,7 +85,7 @@
 (defun routing-observation ()
   (let ((prior (getf *apply-state* :routing)))
     (when (or prior (probe-file *nginx-route-file*))
-      (list :spec (getf prior :spec) :pending (getf *apply-state* :routing-pending)
+      (list :spec (getf prior :spec) :pending (getf *apply-state* :routing-pending) :releases (copy-tree (getf *apply-state* :services))
             :configuration (when (probe-file *nginx-route-file*) (uiop:read-file-string *nginx-route-file*))
             :running (and (system-active-p "nginx.service") (unit-enabled-p "nginx.service"))
             :renewal-enabled (and (system-active-p "certbot.timer") (unit-enabled-p "certbot.timer"))
@@ -78,7 +96,7 @@
   (let ((spec (routing-spec machine)) (tls (tls-services machine)))
     (if spec
         (or (getf observed :pending) (not (equal spec (getf observed :spec)))
-            (not (equal (render-routing machine) (getf observed :configuration)))
+            (not (equal (render-routing machine :releases (getf observed :releases)) (getf observed :configuration)))
             (not (getf observed :running))
             (and tls (not (getf observed :renewal-enabled)))
             (some (lambda (service) (not (cdr (assoc (service-hostname service)

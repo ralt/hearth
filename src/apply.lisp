@@ -1,7 +1,11 @@
 (in-package :hearth)
 
-(defvar *embedded-controller-files* nil)
-(defvar *controller-package-fingerprint* nil)
+(defvar *embedded-controller-files* nil
+  "Alist of (relative-path . file-contents), populated by scripts/build.lisp before saving the executable.
+It carries Hearth's source and Qlot lockfile so a binary-only installation can rebuild itself after Debian upgrades.")
+(defvar *controller-package-fingerprint* nil
+  "Hash of the installed Debian package inventory when scripts/build.lisp saved this executable.
+Compared with the running VM's inventory to conservatively trigger a rebuild when shared libraries may have changed.")
 (defvar *apply-state* nil)
 (defvar *apply-root* nil)
 
@@ -48,14 +52,16 @@
   (let ((observed (observe-debian)))
     (when (probe-file (state-path "identity.sexp"))
       (setf (getf observed :name) (getf (read-observation (state-path "identity.sexp")) :name)))
-    (setf (getf observed :ssh-ports) (ssh-listening-ports)
+    (setf (getf observed :administrators) (administrators-observation)
+          (getf observed :ssh-ports) (ssh-listening-ports)
           (getf observed :ssh-protection) (ssh-protection-observation)
           (getf observed :firewall) (firewall-observation)
           (getf observed :routing) (routing-observation)
           (getf observed :services)
           (loop for prior in (getf *apply-state* :services)
                 for copy = (copy-tree prior)
-                do (setf (getf copy :running) (system-active-p (application-unit-name (getf copy :name))))
+                do (setf (getf copy :running) (if (getf copy :static) (not (null (probe-file (getf copy :release))))
+                                                (system-active-p (application-unit-name (getf copy :name)))))
                 collect copy))
     observed))
 
@@ -135,10 +141,15 @@
   (save-apply-state :phase :packages-upgraded :last-package-check (get-universal-time)))
 
 (defun rebuild-controller ()
+  ;; The VM need not have a development checkout. Restore the source/lockfile
+  ;; bundle carried by this executable, then build it with the updated Debian
+  ;; runtime and shared libraries. Lisp dependencies remain Qlot-pinned.
   (unless *embedded-controller-files*
     (error "This executable has no embedded source bundle for rebuilding the controller."))
   (let ((source (state-path "controller/source/")))
     (dolist (file *embedded-controller-files*)
+      ;; Paths are relative to the build checkout; contents are embedded text,
+      ;; so rebuilding does not depend on the original checkout still existing.
       (write-text-file (merge-pathnames (car file) source) (cdr file)))
     (host-command (list "env" (format nil "XDG_CACHE_HOME=~A" (state-path "controller/cache/"))
                         "sbcl" "--no-userinit" "--non-interactive" "--load" "scripts/build.lisp") :directory source)
@@ -159,11 +170,12 @@
                           (service-state-directory service))))))
 
 (defun source-revision (source)
-  (let ((dirty (uiop:run-program '("git" "status" "--porcelain" "--untracked-files=normal")
+  (let ((dirty (uiop:run-program (append '("git") (trusted-git-options source)
+                                         '("status" "--porcelain" "--untracked-files=normal"))
                                  :directory source :output :string)))
     (unless (zerop (length dirty)) (error "Application source must be a clean Git checkout.")))
   (string-trim '(#\Newline #\Return)
-               (uiop:run-program '("git" "rev-parse" "--verify" "HEAD^{commit}")
+               (uiop:run-program (append '("git") (trusted-git-options source) '("rev-parse" "--verify" "HEAD^{commit}"))
                                  :directory source :output :string)))
 
 (defun build-service (service source revision input)
@@ -175,7 +187,8 @@
     (unless (probe-file marker)
       (when (probe-file release) (uiop:delete-directory-tree release :validate t))
       (ensure-directories-exist release)
-      (host-command (list "git" "archive" "--format=tar" (format nil "--output=~A" archive) revision) :directory source)
+      (host-command (append '("git") (trusted-git-options source)
+                            (list "archive" "--format=tar" (format nil "--output=~A" archive) revision)) :directory source)
       (unwind-protect
            (host-command (list "tar" "--extract" "--file" (namestring archive) "--no-same-owner"
                                "--directory" (namestring release)))
@@ -183,14 +196,25 @@
       (host-command (list "chown" "-R" (service-user service) (namestring release)))
       (dolist (command (service-build service))
         (host-command (append (list "runuser" "-u" (service-user service) "--" "env" "HOME=/tmp"
-                                    "PATH=/usr/local/bin:/usr/bin:/bin") command) :directory release))
+                                    "PATH=/usr/local/bin:/usr/bin:/bin") command)
+                       :directory (service-working-directory service release)))
       ;; Application users can execute the finished release, but cannot modify
       ;; its contents after the build or forge the build-complete marker.
       (host-command (list "chown" "-R" "root:root" (namestring release)))
       (write-text-file marker (format nil "~A~%" input)))
     release))
 
+(defun service-working-directory (service release)
+  (let ((working (truename (merge-pathnames (uiop:ensure-directory-pathname (service-directory service)) release))))
+    (unless (uiop:subpathp working (truename release))
+      (error "Service directory escapes its release through a symbolic link."))
+    working))
+
 (defun service-healthy-p (service)
+  (when (null (service-run service))
+    (return-from service-healthy-p
+      (let ((prior (find (service-name service) (getf *apply-state* :services) :key (lambda (x) (getf x :name)) :test #'equal)))
+        (and (getf prior :static) (getf prior :release) (probe-file (getf prior :release))))))
   (and (system-active-p (application-unit-name (service-name service)))
        (or (not (service-port service))
            (zerop (nth-value 2
@@ -199,6 +223,7 @@
                                                :output nil :error-output nil :ignore-error-status t))))))
 
 (defun activate-service (service release)
+  (service-working-directory service release)
   (let* ((unit (application-unit-name (service-name service)))
          (path (merge-pathnames unit #P"/etc/systemd/system/"))
          (old (when (probe-file path) (uiop:read-file-string path))))
@@ -223,20 +248,28 @@
                          :key (lambda (x) (getf x :name)) :test #'equal)))
       (when (or (not (equal input (getf prior :build-input))) (not (service-healthy-p service)))
         (let ((release (build-service service source revision input)))
-          (activate-service service release)
+          (prepare-static-roots service release)
+          (if (service-run service) (activate-service service release)
+              (when (and prior (not (getf prior :static)))
+                (host-command (list "systemctl" "disable" "--now" (application-unit-name (service-name service))))))
           (save-apply-state :services
                             (cons (list :name (service-name service) :build-input input
-                                         :configuration (service-data service) :release (namestring release))
+                                         :configuration (service-data service) :release (namestring release)
+                                         :static (null (service-run service)))
                                   (remove (service-name service) (getf *apply-state* :services)
                                           :key (lambda (x) (getf x :name)) :test #'equal)))))
       (let ((record (find (service-name service) (getf *apply-state* :services)
                           :key (lambda (x) (getf x :name)) :test #'equal)))
+        (when (and (getf record :release)
+                   (not (equal (service-locations service) (getf (getf record :configuration) :locations))))
+          (prepare-static-roots service (pathname (getf record :release))))
         (unless (equal (getf record :configuration) (service-data service))
           (setf (getf record :configuration) (service-data service))
           (save-apply-state :services (getf *apply-state* :services))))))
   (dolist (prior (copy-list (getf *apply-state* :services)))
     (unless (find (getf prior :name) (machine-services machine) :key #'service-name :test #'equal)
-      (host-command (list "systemctl" "disable" "--now" (application-unit-name (getf prior :name))))
+      (unless (getf prior :static)
+        (host-command (list "systemctl" "disable" "--now" (application-unit-name (getf prior :name)))))
       ;; Keep release directories and state; stopping a service is not data deletion.
       (save-apply-state :services (remove prior (getf *apply-state* :services))))))
 
@@ -265,6 +298,8 @@ The caller must deliberately choose this entry point; planning never calls it."
                       (missing (set-difference (required-packages machine) (mapcar #'first (getf observed :packages)) :test #'equal))
                       (controller-rebuilt-now nil))
                  (when (plan-blockers plan) (error "Blocked: ~{~A~^; ~}" (plan-blockers plan)))
+                 (when (administrators-needed-p machine (administrators-observation))
+                   (apply-administrators machine *apply-root*))
                  (check-firewall-management-access (machine-firewall machine))
                  ;; Tighten policy even when unrelated package work must wait
                  ;; for off-hours. Bootstrap installs nftables before handing
@@ -290,6 +325,10 @@ The caller must deliberately choose this entry point; planning never calls it."
                  (when (ssh-protection-needed-p (machine-ssh-protection machine) (ssh-protection-observation))
                    (apply-ssh-protection (machine-ssh-protection machine)))
                  (let ((after (managed-observation)))
+                   ;; Compare against the inventory captured when THIS image
+                   ;; was built, not merely before/after this APT invocation.
+                   ;; This also retries a rebuild interrupted on an earlier run.
+                   ;; All packages participate for now, including unrelated ones.
                    (when (and (not upgrading)
                               (not (equal *controller-package-fingerprint*
                                           (digest-data (getf after :packages)))))

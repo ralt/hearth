@@ -58,7 +58,7 @@ make vm-managed ARGS=--background
 
 This builds the current Qlot-locked controller on the upgraded VM, bootstraps
 Maple twice, verifies the hostname and an uninterrupted application, pushes a
-new commit over root SSH, checks asynchronous deployment and log export, then
+new commit over the dedicated Git SSH account, checks asynchronous deployment and log export, then
 restarts the controller and verifies zero-change convergence without restarting
 the application.
 
@@ -66,6 +66,34 @@ Tools live under `tools/`; use them interactively with
 `(ql:quickload "hearth/tools")` in the project's Lisp environment.
 
 ## Routing and security
+
+For the 0.3 package migration, build the current package and retain the published
+`build/packages/hearth_0.2.0_amd64.deb` (available in `website/apt/pool/`). On the
+disposable VM only:
+
+```sh
+make package
+make vm-git
+make vm-apps
+```
+
+After public APT publication, `make vm-apt` checks signed installation and
+`make vm-apt-upgrade` restores the old package, runs the actual `apt update`
+and `apt upgrade` path, then plain bootstrap and a Git transport check.
+
+The first suite deliberately restores the 0.2.0 layout, installs the current
+package, and runs plain `hearth bootstrap`. It checks history preservation,
+the recorded name, public-key import, a Git-owned repository, non-root receive,
+SSH command/forwarding restrictions, unchanged app processes during the package
+replacement, repeated bootstrap, and explicit key import/revocation.
+
+The second suite pushes invalid candidates and verifies `main` stays unchanged,
+while feature branches can contain unfinished configuration. It deploys a real
+static-only Nginx site, a mixed asset/proxy app in a subdirectory, and a worker.
+It checks runtime users/directories, 404s, dotfile/symlink blocking, static
+release refresh, and adding/removing administrators through Git for both SSH
+roles. It restores the original declaration afterward. Ignored rotation keys
+remain under `build/vm/` for recovery if a test is interrupted.
 
 After the managed VM suite, run these sequentially:
 

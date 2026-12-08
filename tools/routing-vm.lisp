@@ -66,7 +66,7 @@
            (transport (format nil "~{~A~^ ~}" (mapcar #'hearth::shell-word (butlast (ssh-arguments)))))
            (original nil))
       (command (list "env" (concatenate 'string "GIT_SSH_COMMAND=" transport) "git" "clone"
-                      "root@127.0.0.1:/var/lib/hearth/repository.git" checkout))
+                      "git@127.0.0.1:vm.git" checkout))
       (setf original (uiop:read-file-string (merge-pathnames "hearth.lisp" checkout)))
       (unwind-protect
            (progn
@@ -87,7 +87,7 @@
                (fiveam:is (not (null (search "GLIBC_RUNTIME=" (guest "curl -fsS --cacert /opt/hearth-pebble/issuer.pem --resolve app.hearth.test:443:127.0.0.1 https://app.hearth.test/")))))
                (vm-wait-ready (push-vm-configuration checkout (routing-fixture "app.hearth.test") "Return to the working domain"))
                (guest "printf '# drift\\n' > /etc/nginx/conf.d/hearth.conf"
-                      "systemctl stop nginx.service" "systemctl disable --now certbot.timer" "/usr/local/bin/hearth notify")
+                      "systemctl stop nginx.service" "systemctl disable --now certbot.timer" (format nil "~A notify" (vm-controller)))
                (wait-guest-output "curl -fsS --cacert /opt/hearth-pebble/issuer.pem --resolve app.hearth.test:443:127.0.0.1 https://app.hearth.test/" "GLIBC_RUNTIME=")
                (wait-guest-output "systemctl is-enabled certbot.timer" "enabled")
                (vm-wait-ready)

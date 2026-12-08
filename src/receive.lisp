@@ -1,0 +1,36 @@
+(in-package :hearth)
+
+(defun validate-receive (repository root)
+  "Validate the candidate main commit while Git objects are still quarantined."
+  (loop for line = (read-line *standard-input* nil) while line do
+    (let ((fields (remove "" (uiop:split-string line :separator '(#\Space)) :test #'equal)))
+      (unless (= 3 (length fields)) (error "Invalid receive update."))
+      (when (equal (third fields) "refs/heads/main")
+        (let ((revision (second fields)))
+          (unless (and (member (length revision) '(40 64)) (every (lambda (c) (digit-char-p c 16)) revision)
+                       (some (lambda (c) (not (char= c #\0))) revision))
+            (error "The machine's main branch cannot be deleted."))
+          (let* ((directory (uiop:ensure-directory-pathname
+                             (string-trim '(#\Newline) (uiop:run-program '("mktemp" "-d" "/tmp/hearth-receive-XXXXXX") :output :string))))
+                 (archive (merge-pathnames "commit.tar" directory))
+                 (snapshot (merge-pathnames "source/" directory)))
+            (unwind-protect
+                 (sb-sys:with-deadline (:seconds 30)
+                   (uiop:run-program (list "git" "--git-dir" (namestring repository) "archive" "--format=tar"
+                                           (format nil "--output=~A" archive) revision) :output nil :error-output *error-output*)
+                   (ensure-directories-exist snapshot)
+                   (uiop:run-program (list "tar" "-xf" (namestring archive) "--no-same-owner" "-C" (namestring snapshot))
+                                     :output nil :error-output *error-output*)
+                   (delete-file archive)
+                   (let* ((path (merge-pathnames "hearth.lisp" snapshot))
+                          (machine (load-configuration path))
+                          (record (merge-pathnames "git-transport.sexp" root))
+                          (ports (when (probe-file record) (getf (read-observation record) :ssh-ports))))
+                     (when (machine-administrators machine)
+                       (validate-git-public-keys (administrator-keys-text machine)))
+                     (when (and ports (not (some (lambda (port) (member (list :tcp port)
+                                                                                 (firewall-incoming (machine-firewall machine)) :test #'equal)) ports)))
+                       (error "The firewall would close administrator SSH access. Declare an incoming SSH TCP port."))
+                     (dolist (service (machine-services machine)) (service-working-directory service snapshot))))
+              (uiop:delete-directory-tree directory :validate t)))))))
+  :valid)

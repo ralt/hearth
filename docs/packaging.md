@@ -14,10 +14,17 @@ instead of requiring a custom statically linkable SBCL runtime. The library
 still discovers the Debian packages providing loaded FFI libraries. System
 shared libraries are dependencies of the package, not copied into it.
 
-The package is `build/packages/hearth_0.1.0_amd64.deb`. It installs
+The package is `build/packages/hearth_0.3.0_amd64.deb`. It installs
 `/usr/bin/hearth`, its copyright/license text, and the README. Installation
 alone does not take over a machine: the administrator explicitly runs
 `hearth bootstrap --name Maple` to do that.
+
+On upgrade, the package stops an active controller before replacing its saved
+image, so an old controller cannot rebuild itself over the new executable.
+Application units keep running. From an administrator SSH session, run
+`apt update`, `apt upgrade`, then `hearth bootstrap` to resume management with
+the existing name. The package rejects upgrading itself from inside
+`hearth.service`, where stopping the service would interrupt APT itself.
 
 `make repository` downloads checksum-pinned `ralt/repogen` 1.0.4 and generates
 `website/apt/`, including the package pool, Packages indexes, Release,

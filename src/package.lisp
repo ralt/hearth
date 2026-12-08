@@ -1,6 +1,6 @@
 (defpackage :hearth
   (:use :cl)
-  (:export :machine :service :maintenance :firewall :ssh-protection :load-configuration :validate-machine
+  (:export :machine :service :maintenance :firewall :ssh-protection :configure-machine :load-configuration :validate-machine
            :make-plan :plan :plan-actions :plan-generation :plan-blockers
            :action :action-kind :action-target :action-details
            :maintenance-open-p :next-maintenance :observe-debian :read-observation
@@ -14,6 +14,6 @@
 
 (in-package :hearth)
 
-(defparameter +version+ "0.2.0")
+(defparameter +version+ "0.3.0")
 (defvar *configuration* nil)
 (defvar *current-plan* nil)

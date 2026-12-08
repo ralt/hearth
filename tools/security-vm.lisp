@@ -52,7 +52,7 @@
            (transport (format nil "~{~A~^ ~}" (mapcar #'hearth::shell-word (butlast (ssh-arguments)))))
            (original nil))
       (command (list "env" (concatenate 'string "GIT_SSH_COMMAND=" transport) "git" "clone"
-                      "root@127.0.0.1:/var/lib/hearth/repository.git" checkout))
+                      "git@127.0.0.1:vm.git" checkout))
       (setf original (uiop:read-file-string (merge-pathnames "hearth.lisp" checkout)))
       (unwind-protect
            (progn
@@ -72,7 +72,7 @@
              (guest "for attempt in 1 2 3 4 5 6; do ip netns exec hearth-probe ssh -6 -o ConnectTimeout=2 -o ConnectionAttempts=1 -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no invalid-hearth@fd42:6865:6172::1 true >> /opt/hearth-network/failed-logins.log 2>&1 || true; done")
              (wait-guest-output "fail2ban-client status sshd" "fd42:6865:6172::2")
              (fiveam:is (equal "" (guest "ip netns exec hearth-probe ssh-keyscan -6 -T 2 fd42:6865:6172::1 2>/dev/null || true")))
-             (guest "nft add rule inet hearth input tcp dport 19082 accept" "/usr/local/bin/hearth notify")
+             (guest "nft add rule inet hearth input tcp dport 19082 accept" (format nil "~A notify" (vm-controller)))
              (assert-that (loop repeat 60 when (not (search "19082" (guest "nft list table inet hearth"))) return t do (sleep 2))
                           "Firewall drift was not repaired")
              (fiveam:is (not (null (search "192.0.2.2" (guest "nft list table inet f2b-table")))))
@@ -106,18 +106,18 @@
   (let ((pid (guest "systemctl show hearth-example.service --property=MainPID --value")))
     (unwind-protect
          (progn
-           (guest "/usr/local/bin/hearth bootstrap --name Maple --state-root /var/lib/hearth-bootstrap-probe/ > /opt/hearth/build/bootstrap-network.log 2>&1")
+           (guest (format nil "~A bootstrap --name Maple --state-root /var/lib/hearth-bootstrap-probe/ > /opt/hearth/build/bootstrap-network.log 2>&1" (vm-controller)))
            (vm-wait-ready)
-           (let* ((seed (guest "git --git-dir=/var/lib/hearth-bootstrap-probe/repository.git show main:hearth.lisp"))
-                  (head (guest "git --git-dir=/var/lib/hearth-bootstrap-probe/repository.git rev-parse main")))
+           (let* ((seed (guest "runuser -u git -- git --git-dir=/var/lib/hearth-bootstrap-probe/repository.git show main:hearth.lisp"))
+                  (head (guest "runuser -u git -- git --git-dir=/var/lib/hearth-bootstrap-probe/repository.git rev-parse main")))
              (text-file (vm-path "bootstrap-config.lisp") seed)
              (fiveam:is (not (null (search ":incoming '((:tcp 22))" seed))))
              (fiveam:is (not (null (search ":outgoing" seed))))
-             (guest "/usr/local/bin/hearth bootstrap --name Maple --state-root /var/lib/hearth-bootstrap-probe/ >> /opt/hearth/build/bootstrap-network.log 2>&1")
+             (guest (format nil "~A bootstrap --name Maple --state-root /var/lib/hearth-bootstrap-probe/ >> /opt/hearth/build/bootstrap-network.log 2>&1" (vm-controller)))
              (vm-wait-ready)
-             (fiveam:is (equal head (guest "git --git-dir=/var/lib/hearth-bootstrap-probe/repository.git rev-parse main"))))
+             (fiveam:is (equal head (guest "runuser -u git -- git --git-dir=/var/lib/hearth-bootstrap-probe/repository.git rev-parse main"))))
            (fiveam:is (equal pid (guest "systemctl show hearth-example.service --property=MainPID --value"))))
-      (guest "/usr/local/bin/hearth bootstrap --name Maple >> /opt/hearth/build/bootstrap-network.log 2>&1")
+      (guest (format nil "~A bootstrap --name Maple >> /opt/hearth/build/bootstrap-network.log 2>&1" (vm-controller)))
       (vm-wait-ready)
       (guest "rm -rf /var/lib/hearth-bootstrap-probe")))
   (format t "~&PASS: bootstrap records explicit network openings in Git, repeats without a new commit, and preserves running applications.~%"))

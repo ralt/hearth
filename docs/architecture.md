@@ -7,8 +7,9 @@ application services.
 
 The core model is **configuration → observation → plan → apply → observation**.
 Notifications should wake this loop, with outstanding work derived from actual
-state. The persistent controller handles Git notifications through a root-only
-Unix socket and snapshots exact commits into worktrees. It also reconciles at
+state. The persistent root controller handles notifications through a local
+Unix socket shared only with the dedicated Git transport group, and snapshots
+exact commits into worktrees. It also reconciles at
 startup and maintenance deadlines. The apply CLI exposes the same operation on
 demand.
 
@@ -16,8 +17,9 @@ demand.
 
 A machine contains a name, target Debian release, packages, services, maintenance
 policy, and administrator public keys. A service contains a user, build
-commands, runtime command, required packages, optional HTTP port/hostname, and
-persistent directory.
+commands, runtime command, required packages, working directory, optional HTTP
+port/hostname and web locations, and persistent directory. Static-only sites
+have a built release and Nginx route without an application process or unit.
 
 A plan contains a generation fingerprint, ordered actions, and blockers.
 Actions distinguish package installation, release transition, build,
@@ -49,7 +51,7 @@ amd64 host while foreign-architecture packages remain distinct.
 
 ## Service lifetime and data
 
-Each application has a separate account, release directory, and systemd unit.
+Each application process has a separate account, release directory, and systemd unit.
 The build runs as that account, then the finished release becomes root-owned.
 The application remains an ordinary native process. There are no containers or
 private system-library stores.

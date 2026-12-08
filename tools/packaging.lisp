@@ -73,6 +73,14 @@
     (sb-posix:chmod (merge-pathnames "usr/bin/hearth" stage) #o755)
     stage))
 
+(defun upgrade-hook ()
+  (let ((path (project "build/package-before-upgrade")))
+    (hearth::write-text-file
+     path
+     (format nil "#!/bin/sh~%set -eu~%[ -d /run/systemd/system ] || exit 0~%if systemctl is-active --quiet hearth.service; then~%  if grep -Fq '/hearth.service' /proc/self/cgroup; then~%    echo 'Upgrade Hearth from an administrator SSH session, then run hearth bootstrap.' >&2~%    exit 1~%  fi~%  systemctl stop hearth.service~%fi~%# Applications keep running. Bootstrap resumes the upgraded controller.~%")
+     :mode #o755)
+    path))
+
 (defmethod asdf:perform ((operation linux-packaging:build-op) (system prebuilt-deb))
   (declare (ignore operation))
   (let* ((binary (project "build/hearth")) (output (project "build/packages/"))
@@ -90,7 +98,7 @@
                             "--architecture" "amd64" "--maintainer" "Florian Margaine <florian@margaine.com>"
                             "--license" "GPL-3.0-only" "--url" "https://margaine.com/hearth/"
                             "--description" "A self-hosted PaaS with Debian at heart. Pet, not cattle."
-                            "--package" package "-C" stage)
+                            "--package" package "--before-upgrade" (upgrade-hook) "-C" stage)
                       (loop for dependency in (native-dependencies system) append (list "--depends" dependency))
                       '(".")) :output *standard-output*)
        (sb-posix:umask old-mask)))

@@ -57,6 +57,27 @@ available. Its drop-in is `/etc/ssh/sshd_config.d/00-hearth.conf`. The effective
 configuration is checked before SSH is reloaded; incompatible earlier settings
 cause a clear failure.
 
+Bootstrap imports public keys from `/root/.ssh/authorized_keys` by default, or
+an explicit `--git-authorized-keys FILE`, and records them in `hearth.lisp`.
+The machine's `:administrators` list then manages both root SSH and Git access.
+The original root file remains on disk but no longer grants additional access.
+To rotate a key, add its replacement in Git, verify access, then remove the old
+one in a second push. Invalid keys and an explicitly empty list are rejected.
+Ordinary repeated bootstrap uses the declared list rather than reimporting
+revoked keys from the original file.
+
+Git transport uses a dedicated `git` user and `git@server:vm.git`. The bare
+repository stays at `/var/lib/hearth/repository.git`; root-owned receive hooks
+live outside the Git-writable tree. OpenSSH's forced command allows only Git
+upload/receive for that repository. Shells, PTYs, SFTP, and forwarding are
+disabled for `git`. Root SSH retains tunnels for operations and Swank. Push
+access remains root-equivalent through trusted configuration; this account
+separation is not a sandbox for untrusted administrators.
+
+Before accepting `main`, the receive hook checks configuration syntax/schema,
+public keys, working directories, and explicit SSH firewall access. Rejected
+pushes do not change the branch. Feature branches can contain work in progress.
+
 Debian's Fail2ban watches the SSH journal with its aggressive SSH filter. By
 default it bans an address for one hour after five failures within ten minutes.
 Its nftables action covers the configured SSH ports, for IPv4 and IPv6. Policy

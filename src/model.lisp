@@ -11,7 +11,7 @@
   (%maintenance :start start :end end :timezone timezone))
 
 (defstruct (service (:constructor %service))
-  name user packages build run port hostname (tls :automatic) state-directory)
+  name user packages build run port hostname (tls :automatic) state-directory (directory ".") locations)
 
 (defstruct (firewall (:constructor %firewall)) incoming outgoing)
 
@@ -74,34 +74,64 @@
                             (not (char= #\- (char label 0)))
                             (not (char= #\- (char label (1- (length label))))))) labels)))))
 
-(defun service (name &key user packages build run port hostname (tls :automatic) state-directory)
+(defun relative-directory-p (value)
+  (and (single-line-p value) (plusp (length value)) (not (uiop:absolute-pathname-p value))
+       (not (member ".." (uiop:split-string value :separator '(#\/)) :test #'equal)) (not (find #\\ value))))
+
+(defun service-proxies-p (service)
+  (or (null (service-locations service))
+      (some (lambda (location) (getf (rest location) :proxy)) (service-locations service))))
+
+(defun service (name &key user packages build run port hostname (tls :automatic) state-directory (directory ".") locations)
   (unless (simple-name-p name) (error "Invalid service name: ~S" name))
   (unless (simple-name-p (or user name)) (error "Invalid service user: ~S" user))
+  (when (equal (or user name) "git") (error "The git account is reserved for repository transport."))
+  (unless (and (single-line-p directory) (plusp (length directory))
+               (not (uiop:absolute-pathname-p directory))
+               (not (member ".." (uiop:split-string directory :separator '(#\/)) :test #'equal))
+               (not (find #\\ directory)))
+    (error "Service :directory must be a relative path inside the release, without parent traversal."))
   (unless (every #'package-name-p packages) (error "Invalid package list for ~A." name))
   (unless (every #'command-p build) (error "Build must be a list of argument arrays."))
-  (unless (command-p run) (error "Service ~A requires a run argument array." name))
+  (let ((paths nil))
+    (dolist (location locations)
+      (unless (and (listp location) (= 3 (length location)) (stringp (first location))
+                   (plusp (length (first location))) (char= (char (first location) 0) #\/)
+                   (char= (char (first location) (1- (length (first location)))) #\/)
+                   (every (lambda (c) (find c "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/_-")) (first location))
+                   (or (and (eq (second location) :root) (relative-directory-p (third location)))
+                       (and (eq (second location) :proxy) (eq (third location) t))))
+        (error "Locations are (\"/path/\" :root \"relative-directory\") or (\"/path/\" :proxy t)."))
+      (when (member (first location) paths :test #'equal) (error "Duplicate web location."))
+      (push (first location) paths)))
+  (unless (or (command-p run) (and (null run) hostname locations (every (lambda (location) (eq :root (second location))) locations)))
+    (error "Service ~A requires :run, except for a static-only public website." name))
   (when (and port (not (typep port '(integer 1 65535)))) (error "Invalid port: ~S" port))
   (when (and hostname (not (domain-name-p hostname)))
     (error "Use a lowercase DNS hostname without wildcards, a port, or a scheme."))
   (unless (member tls '(:automatic :off)) (error "TLS must be :automatic or :off."))
-  (when (and hostname (not port)) (error "A public hostname requires a loopback HTTP port."))
+  (when (and locations (not hostname)) (error "Web locations require a hostname."))
+  (when (and hostname (not port) (or (null locations) (some (lambda (location) (eq :proxy (second location))) locations)))
+    (error "A proxy location requires a loopback HTTP port."))
   (when state-directory
     (unless (and (single-line-p state-directory)
                  (uiop:absolute-pathname-p state-directory)
                  (not (member :up (pathname-directory state-directory))))
       (error "State directory must be an absolute path without parent traversal.")))
   (%service :name name :user (or user name) :packages packages :build build
-            :run run :port port :hostname hostname :tls tls :state-directory state-directory))
+            :run run :port port :hostname hostname :tls tls :state-directory state-directory :directory directory :locations locations))
 
 (defstruct (machine (:constructor %machine))
   name release packages services maintenance administrators acme-email firewall ssh-protection
   (acme-directory "https://acme-v02.api.letsencrypt.org/directory"))
 
 (defun machine (&key name (release "trixie") packages services
-                     (maintenance (maintenance)) administrators acme-email
+                     (maintenance (maintenance)) (administrators nil administrators-supplied-p) acme-email
                      (firewall (firewall))
                      (ssh-protection (ssh-protection))
                      (acme-directory "https://acme-v02.api.letsencrypt.org/directory"))
+  (when (and administrators-supplied-p (null administrators))
+    (error "Declare at least one administrator; an empty list would revoke all SSH access."))
   (validate-machine
    (%machine :name name :release release :packages packages :services services
              :maintenance maintenance :administrators administrators :acme-email acme-email :firewall firewall
@@ -153,16 +183,22 @@
           (error "Services claim the same port: ~A" (service-port service)))
         (setf (gethash (service-port service) ports) t))))
   (dolist (key (machine-administrators machine))
-    (unless (and (single-line-p key)
-                 (or (uiop:string-prefix-p "ssh-ed25519 " key)
-                     (uiop:string-prefix-p "ssh-rsa " key)
-                     (uiop:string-prefix-p "ecdsa-sha2-" key)))
-      (error "Administrators must be SSH public keys without authorized_keys options.")))
+    (unless (and (single-line-p key) (ssh-public-key-line-p key))
+      (error "Administrators must be SSH public-key entries.")))
   machine)
+
+(defun configure-machine (machine &key (name nil name-p) (administrators nil administrators-p))
+  "Apply explicit bootstrap fields to a composed machine declaration."
+  (when name-p (setf (machine-name machine) name))
+  (when administrators-p
+    (unless administrators (error "At least one administrator is required."))
+    (setf (machine-administrators machine) administrators))
+  (validate-machine machine))
 
 (defun load-configuration (path)
   "Evaluate a trusted administrator's Lisp configuration; return its final form."
   (let ((*package* (find-package :hearth-user)) (*read-eval* nil)
+        (*default-pathname-defaults* (uiop:pathname-directory-pathname (truename path)))
         (result nil) (eof (gensym)))
     (with-open-file (stream path)
       (loop for form = (read stream nil eof) until (eq form eof)
@@ -174,12 +210,12 @@
         :packages (sort (copy-list (service-packages service)) #'string<)
         :build (service-build service) :run (service-run service)
         :port (service-port service) :hostname (service-hostname service) :tls (service-tls service)
-        :state-directory (service-state-directory service)))
+        :state-directory (service-state-directory service) :directory (service-directory service) :locations (copy-tree (service-locations service))))
 
 (defun process-data (configuration)
   "Routing changes do not change a native application's build or systemd unit."
   (loop for (key value) on configuration by #'cddr
-        unless (member key '(:hostname :tls)) append (list key value)))
+        unless (member key '(:hostname :tls :locations)) append (list key value)))
 
 (defun machine-data (machine)
   (let ((window (machine-maintenance machine)))

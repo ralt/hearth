@@ -55,7 +55,7 @@ sudo hearth bootstrap --name Maple
 Hearth sets the hostname, installs its management service, and hosts the
 machine's bare Git repository. Its first commit declares explicit SSH and
 outgoing maintenance rules. SSH requires keys; Git uses the same administrator
-keys through OpenSSH.
+keys through OpenSSH, using a restricted `git` account for repository access.
 
 See the [installation page](https://margaine.com/hearth/install.html) for
 requirements, direct package downloads, source builds, and first deployment.
@@ -65,7 +65,7 @@ requirements, direct package downloads, source builds, and first deployment.
 From your computer:
 
 ```sh
-git clone root@YOUR-SERVER:/var/lib/hearth/repository.git maple
+git clone git@YOUR-SERVER:vm.git maple
 cd maple
 # Add your application; edit the existing hearth.lisp configuration.
 git add .
@@ -79,6 +79,8 @@ from Git acceptance; startup and maintenance deadlines also trigger
 reconciliation, so a missed notification doesn't lose the work.
 
 The [configuration example](examples/hearth.lisp) describes a native service.
+The [configuration reference](https://margaine.com/hearth/reference.html) covers
+every field, with examples for applications, workers, and static websites.
 Declare website ports in its firewall policy as well as the service's hostname.
 The [security guide](docs/security.md) explains incoming/outgoing rules and SSH protection.
 The [upgrade probe](examples/native-app/) is a small application that reports
@@ -92,6 +94,32 @@ ssh -N -L 127.0.0.1:7474:127.0.0.1:7474 root@YOUR-SERVER
 
 Visit `http://127.0.0.1:7474`. The [operations guide](docs/operations.md) covers
 logs, maintenance, release upgrades, and live inspection.
+
+## Upgrade an existing VM
+
+Run from an administrator SSH session:
+
+```sh
+sudo apt update
+sudo apt upgrade
+sudo hearth bootstrap
+```
+
+The package pauses the old controller while application services keep running.
+Bootstrap resumes it and reuses the machine's name. Upgrading from 0.2 preserves
+repository history and imports root's public SSH keys into `:administrators`.
+Later key changes belong in that Git-managed list and update root and Git access
+together. Private keys stay on your computer.
+
+For a checkout made with the old root URL:
+
+```sh
+git remote set-url origin git@YOUR-SERVER:vm.git
+git pull --ff-only
+```
+
+Bootstrap records the name and administrator list in a commit, so pull before
+making your next change.
 
 ## Develop
 

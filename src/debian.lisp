@@ -50,16 +50,18 @@
 
 (defun render-service-unit (service &key (release-root #P"/var/lib/hearth/current/"))
   "Render a proposed unit. Never installs or starts it."
-  (with-output-to-string (stream)
+  (let ((working (if (equal "." (service-directory service)) release-root
+                     (merge-pathnames (uiop:ensure-directory-pathname (service-directory service)) release-root))))
+   (with-output-to-string (stream)
     (format stream "[Unit]~%Description=Hearth application ~A~%After=network.target hearth-firewall.service~%Requires=hearth-firewall.service~%~%" (service-name service))
     (format stream "[Service]~%Type=simple~%User=~A~%WorkingDirectory=~A~%"
-            (service-user service) (unit-directory (namestring (uiop:ensure-directory-pathname release-root))))
+            (service-user service) (unit-directory (namestring working)))
     (format stream "ExecStart=~{~A~^ ~}~%Restart=on-failure~%RestartSec=3~%"
             (mapcar #'unit-argument
-                    (cons (namestring (merge-pathnames (first (service-run service)) release-root))
+                    (cons (namestring (merge-pathnames (first (service-run service)) working))
                           (rest (service-run service)))))
     (format stream "NoNewPrivileges=true~%PrivateTmp=true~%StandardOutput=journal~%StandardError=journal~%")
-    (format stream "SyslogIdentifier=hearth-~A~%~%[Install]~%WantedBy=multi-user.target~%" (service-name service))))
+    (format stream "SyslogIdentifier=hearth-~A~%~%[Install]~%WantedBy=multi-user.target~%" (service-name service)))))
 
 (defun unit-directory (value)
   ;; WorkingDirectory is a path-valued directive, not an ExecStart argument.
@@ -75,6 +77,7 @@
     (ensure-directories-exist directory)
     (loop for service in (machine-services machine)
           for path = (merge-pathnames (format nil "hearth-~A.service" (service-name service)) directory)
+          when (service-run service)
           do (with-open-file (stream path :direction :output :if-exists :supersede)
                (write-string (render-service-unit service) stream))
-          collect path)))
+          and collect path)))

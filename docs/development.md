@@ -68,7 +68,9 @@ validated before planning.
 - `make check`: FiveAM core regressions plus static-site links, anchors, assets, and branding checks.
 - `make smoke`: a saved binary in a temporary directory, real Git push/clone through the Lisp dispatcher, HTTP behavior, loopback listeners, and a real Swank session that redefines an HTTP handler.
 - `make vm-test`: a real Debian VM and the native application/controller rebuild and reboot path.
-- `make vm-managed`: named bootstrap, a real root-SSH Git push, log export, and zero-change recovery after a controller restart.
+- `make vm-managed`: named bootstrap, a real Git SSH push, log export, and zero-change recovery after a controller restart.
+- `make vm-git`: the published 0.2.0 package upgraded to the current package, plain bootstrap, Git account restrictions, and key replacement.
+- `make vm-apps`: rejected main pushes, source working directories and users, static/proxy sites, and Git-managed SSH key rotation.
 - `make vm-routing`: native Nginx/Certbot, real local ACME issuance, renewal, rollback, and route retirement.
 - `make vm-security`: real IPv4/IPv6 packet filtering in both directions, explicit openings, automatic SSH bans, and protected reboot.
 

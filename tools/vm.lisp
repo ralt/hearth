@@ -1,8 +1,9 @@
 (in-package :hearth-tools)
 
 (defun vm-path (path) (project (concatenate 'string "build/vm/" path)))
+(defvar *vm-administrator-key* nil)
 (defun ssh-arguments ()
-  (list "ssh" "-i" (namestring (vm-path "id_ed25519")) "-p" "22224"
+  (list "ssh" "-i" (namestring (or *vm-administrator-key* (vm-path "id_ed25519"))) "-p" "22224"
         "-o" "BatchMode=yes" "-o" "IdentitiesOnly=yes" "-o" "ConnectTimeout=5"
         "-o" "StrictHostKeyChecking=accept-new"
         "-o" (format nil "UserKnownHostsFile=~A" (vm-path "known_hosts")) "root@127.0.0.1"))
@@ -10,6 +11,12 @@
   (command (append (ssh-arguments) '("bash -se")) :input (make-string-input-stream script)
            :output output :check check))
 (defun guest (&rest lines) (vm-script (format nil "~{~A~%~}" lines)))
+(defun vm-controller ()
+  (let ((*read-eval* nil))
+    (let ((path (getf (read-from-string (guest "cat /var/lib/hearth/controller-location.sexp")) :path)))
+      (unless (member path '("/usr/bin/hearth" "/usr/local/bin/hearth") :test #'equal)
+        (error "Unexpected controller path in test VM: ~S" path))
+      path)))
 (defun vm-prepare ()
   (ensure-directories-exist (vm-path ""))
   (dolist (file '(("bookworm.qcow2" . "debian-12-genericcloud-amd64.qcow2") ("SHA512SUMS" . "SHA512SUMS")))
@@ -101,7 +108,7 @@
     (let* ((checkout (merge-pathnames "maple/" directory))
            (ssh-command (format nil "~{~A~^ ~}" (mapcar #'hearth::shell-word (butlast (ssh-arguments)))))
            (prefix (list "env" (concatenate 'string "GIT_SSH_COMMAND=" ssh-command) "git")))
-      (command (append prefix (list "clone" "root@127.0.0.1:/var/lib/hearth/repository.git" checkout)))
+      (command (append prefix (list "clone" "git@127.0.0.1:vm.git" checkout)))
       (dolist (file '("main.c" "Makefile"))
         (uiop:copy-file (project (concatenate 'string "examples/native-app/" file)) (merge-pathnames file checkout)))
       (text-file (merge-pathnames "hearth.lisp" checkout)
