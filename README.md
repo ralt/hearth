@@ -24,14 +24,14 @@ applications, rebuilding and restarting what needs it.
 
 ## Why Hearth?
 
-- **Your whole VM, in Git.** Keep application code and the machine it needs in the same picture.
-- **Push to deploy.** Build native applications, activate systemd services, and check their health.
-- **An address of its own.** Route domains to native services, obtain HTTPS certificates, and renew them with Debian's tools.
-- **Closed until you open it.** Default-deny incoming and outgoing traffic, explicit Git-managed port rules, key-only SSH, and Fail2ban login protection.
-- **Shared foundations.** Use Debian's libraries and package updates, with the rebuilds and restarts that make fixes take effect.
-- **Care that continues.** A supported Debian release change follows the same reconciliation path as the rest of the machine's configuration.
-- **Quiet hours.** Disruptive maintenance and reboots default to 04:00–05:00 in the configured timezone. A missed window waits for the next one.
-- **A place you can inspect.** View the current plan, machine state, and downloadable application logs through an SSH-tunneled operations page.
+- **Your whole server, in Git.** Give your applications and the place they run one clear, shared history.
+- **Push to deploy.** Ship a change with a push. Hearth takes care of getting it running.
+- **An address of its own.** Give each application a domain, with HTTPS looked after for you.
+- **Security built in.** Keep the doors closed until you choose to open them, with protection against repeated login attempts.
+- **Debian at heart.** No containers. Your applications share Debian's libraries and the care of a whole community.
+- **Care that continues.** Keep your applications at home as their foundations improve, from everyday updates to a new Debian release.
+- **Quiet hours mean quiet.** Choose when disruptive upkeep belongs. Missed the window? Wait for the next one.
+- **A place you can inspect.** See what changed, how your applications are doing, and the logs that tell the story.
 
 ## Install
 
