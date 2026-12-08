@@ -14,3 +14,14 @@
 .ember-mark{display:inline-block;width:.78em;height:1em;background:currentColor;mask:url("assets/ember.svg") center/contain no-repeat;vertical-align:-.1em}.closing-ember .ember-mark{width:.68em;height:.88em}.tab-icon .ember-mark{font-size:.85em}
 
 .install-code{font: .85rem/1.7 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;padding:22px;background:var(--pale);border:1px solid var(--line);border-radius:5px;margin:24px 0}.text-link{text-decoration:underline;text-underline-offset:4px}nav a[aria-current=page]{border-bottom-color:var(--ink)}@media(max-width:480px){.site-header{height:auto;flex-wrap:wrap;padding-block:24px;row-gap:22px}.site-header nav{width:100%;display:flex;justify-content:space-between;font-size:.8rem;gap:12px}.site-header nav a:nth-child(2){display:inline}.install-code{padding:17px;font-size:.75rem}}
+.reference-section { padding: 3rem 0; border-top: 1px solid var(--line, #d6dace); scroll-margin-top: 2rem; }
+.reference-section > p { max-width: 76ch; }
+.reference-section h2 { margin-bottom: 1.5rem; }
+.reference-index { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; padding: 1rem 0 3rem; }
+.reference-table { overflow-x: auto; margin: 2rem 0; }
+.reference-table table { width: 100%; border-collapse: collapse; text-align: left; font-size: .95rem; }
+.reference-table th, .reference-table td { padding: 1rem; vertical-align: top; border-bottom: 1px solid #d6dace; }
+.reference-table th { background: #e8ecdf; }
+.reference-table td:first-child { white-space: nowrap; }
+.reference code { overflow-wrap: anywhere; }
+.reference .install-code code { overflow-wrap: normal; }
