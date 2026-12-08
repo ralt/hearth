@@ -1,54 +1,126 @@
-# Hearth
+<p align="center"><img src="website/assets/hearth.svg" width="64" alt="Hearth"></p>
+<h1 align="center">Hearth</h1>
+<p align="center"><strong>Pet, not cattle.</strong></p>
+<p align="center">A self-hosted PaaS with Debian at heart.</p>
+<p align="center"><a href="https://margaine.com/hearth/">Website</a> · <a href="https://margaine.com/hearth/install.html">Install</a> · <a href="docs/operations.md">Operations</a> · <a href="docs/architecture.md">Architecture</a></p>
 
-**Pet, not cattle.**
+[![Check](https://github.com/ralt/hearth/actions/workflows/check.yml/badge.svg)](https://github.com/ralt/hearth/actions/workflows/check.yml)
+[![License: GPLv3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
 
-Hearth is a self-hosted PaaS for your own Debian server. The aim is
-simple: push your changes with Git, keep the whole machine in view, and let
-maintenance happen at hours that suit you.
+Hearth turns your own Debian VM into a place you can deploy to with Git. One
+repository describes the whole machine: applications, services, packages, and
+maintenance hours. You keep the server and root access.
 
-Hearth deliberately rejects containers. Applications run directly on Debian
-and use its shared libraries. Hearth is
-being built to carry improvements to that foundation through to the software
-you run, including the rebuilds and restarts that make an update take effect.
+**No containers. By choice.** Applications run directly on Debian and use its
+shared libraries. Hearth carries changes to that foundation through to your
+applications, rebuilding and restarting what needs it.
 
-One repository describes the whole VM: applications, services, packages, and
-maintenance policy. You keep the machine, root access, and the freedom to look
-inside.
+> **Development preview.** Start on a dedicated, disposable VM. Public website
+> routing, TLS, application secrets, and managed database migrations are still
+> being built. Everyone allowed to change the machine's repository is trusted
+> to administer it.
 
-## Where things stand
+[![Hearth's website: Make yourself at home.](.github/assets/website.png)](https://margaine.com/hearth/)
 
-This is an early prototype. It can describe a machine, inspect Debian package
-state, plan changes, render systemd units, and apply native application builds
-and service changes. Its first distribution upgrade recipe covers Debian 12
-(Bookworm) to Debian 13 (Trixie), rebuilding the controller and applications as
-part of the same operation.
+## Why Hearth?
 
-The saved executable includes a running HTTP server and a local development
-workshop. Git pushes and clones can pass through its command dispatcher to the
-normal Git binaries. Both network listeners bind to loopback.
+- **Your whole VM, in Git.** Keep application code and the machine it needs in the same picture.
+- **Push to deploy.** Build native applications, activate systemd services, and check their health.
+- **Shared foundations.** Use Debian's libraries and package updates, with the rebuilds and restarts that make fixes take effect.
+- **Care that continues.** A supported Debian release change follows the same reconciliation path as the rest of the machine's configuration.
+- **Quiet hours.** Disruptive maintenance and reboots default to 04:00–05:00 in the configured timezone. A missed window waits for the next one.
+- **A place you can inspect.** View the current plan, machine state, and downloadable application logs through an SSH-tunneled operations page.
 
-Automatic bootstrap, continuous Git-triggered reconciliation, public HTTP
-routing, application secrets, and the operations dashboard are still being
-built. The marketing site presents the intended experience and labels its
-dashboard illustration as a product concept.
+## Install
 
-- [Development and local setup](docs/development.md)
-- [Operating the prototype](docs/operations.md)
-- [Architecture and decisions](docs/architecture.md)
-- [Disposable VM regression](docs/testing.md)
-- [Marketing website](https://margaine.com/hearth/)
-
-## Look around
-
-The marketing site is plain HTML, CSS, and a little JavaScript. No build step or
-external assets are needed:
+The first package targets **Debian 13 (Trixie), amd64**. Add the signed repository
+on the dedicated VM:
 
 ```sh
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://margaine.com/hearth/apt/hearth.asc | sudo tee /etc/apt/keyrings/hearth.asc > /dev/null
+echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/hearth.asc] https://margaine.com/hearth/apt trixie main' | sudo tee /etc/apt/sources.list.d/hearth.list
+sudo apt update
+sudo apt install hearth
+```
+
+First, give your pet a name:
+
+```sh
+sudo hearth bootstrap --name Maple
+```
+
+Hearth sets the hostname, installs its management service, and hosts the
+machine's bare Git repository. Bootstrap keeps the existing root SSH access;
+Git uses the same administrator keys through OpenSSH.
+
+See the [installation page](https://margaine.com/hearth/install.html) for
+requirements, direct package downloads, source builds, and first deployment.
+
+## Deploy
+
+From your computer:
+
+```sh
+git clone root@YOUR-SERVER:/var/lib/hearth/repository.git maple
+cd maple
+# Add your application and hearth.lisp configuration.
+git add .
+git commit -m "A first home for the application"
+git push origin main
+```
+
+The push records desired state. The running controller snapshots its exact
+commit and applies it asynchronously. Deployment success is recorded separately
+from Git acceptance; startup and maintenance deadlines also trigger
+reconciliation, so a missed notification doesn't lose the work.
+
+The [configuration example](examples/hearth.lisp) describes a native service.
+The [upgrade probe](examples/native-app/) is a small application that reports
+the headers it was compiled against and the shared libraries its process uses.
+
+Open the operations view through a tunnel:
+
+```sh
+ssh -N -L 127.0.0.1:7474:127.0.0.1:7474 root@YOUR-SERVER
+```
+
+Visit `http://127.0.0.1:7474`. The [operations guide](docs/operations.md) covers
+logs, maintenance, release upgrades, and live inspection.
+
+## Develop
+
+Hearth and its development tools use Common Lisp on SBCL. Qlot manages the
+project-local dependencies; both `qlfile` and `qlfile.lock` are committed.
+FiveAM covers the core and integration suites, including the live Swank client
+and disposable Debian VM tests.
+
+```sh
+sudo apt-get install sbcl curl git make libssl-dev
+make deps
+make check
+make smoke
 make preview
 ```
 
-Open `http://127.0.0.1:8787`. The source is in `website/`.
+The executable is `build/hearth`. Swank is included and binds exclusively to
+loopback for access through an explicit SSH tunnel. The controller's build and
+reconciliation functions remain inspectable and editable in the running image.
 
-The application example in `examples/native-app/` reports both the library
-headers it was built against and the shared libraries its process is using.
-It exists to make the Debian upgrade behavior observable.
+- [Development guide](docs/development.md)
+- [Architecture and decisions](docs/architecture.md)
+- [VM and upgrade testing](docs/testing.md)
+- [Debian packages and repository publication](docs/packaging.md)
+
+## Next
+
+Public routing and certificates, secret injection, supported database
+migrations, richer resource/process views, bounded tracing, and more failure
+and recovery testing. The marketing site describes the intended experience;
+its illustrated dashboard is labeled as a product concept.
+
+## License
+
+[GNU GPL version 3](LICENSE), SPDX identifier `GPL-3.0-only`. Deployed
+applications remain separate programs with their own licenses. Dependencies
+retain their respective licenses.

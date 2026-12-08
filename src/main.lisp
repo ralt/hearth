@@ -1,7 +1,7 @@
 (in-package :hearth)
 
 (defun usage ()
-  (format t "Hearth ~A~%~%Usage:~%  hearth plan CONFIG [--observed FILE]~%  hearth render CONFIG --output DIRECTORY~%  hearth observe~%  hearth serve CONFIG [--observed FILE] [--port 7474] [--swank-port 4005]~%  hearth init-repo DIRECTORY~%  hearth git-shell REPOSITORY~%~%This prototype plans changes; it does not apply changes to the host.~%" +version+))
+  (format t "Hearth ~A~%~%Usage:~%  hearth bootstrap --name NAME [--state-root DIRECTORY]~%  hearth manage [--state-root DIRECTORY] [--port 7474] [--swank-port 4005]~%  hearth notify [--state-root DIRECTORY]~%  hearth apply CONFIG --source CLEAN-GIT-CHECKOUT [--state-root DIRECTORY]~%  hearth plan CONFIG [--observed FILE]~%  hearth render CONFIG --output DIRECTORY~%  hearth observe~%  hearth serve CONFIG [--observed FILE] [--port 7474] [--swank-port 4005]~%  hearth init-repo DIRECTORY~%  hearth git-shell REPOSITORY~%~%bootstrap, manage and apply modify the host and require root. serve is a read-only planning preview.~%" +version+))
 
 (defun options (arguments allowed)
   (unless (evenp (length arguments)) (error "Options require a value."))
@@ -29,6 +29,16 @@
         (cond
           ((member command '(nil "help" "--help") :test #'equal) (usage) 0)
           ((equal command "--version") (write-line +version+) 0)
+          ((member command '("bootstrap" "manage" "notify") :test #'equal)
+           (let* ((opts (options (rest arguments) (cond ((equal command "manage") '("--state-root" "--port" "--swank-port"))
+                                                       ((equal command "bootstrap") '("--state-root" "--name"))
+                                                       (t '("--state-root")))))
+                  (root (option "--state-root" opts "/var/lib/hearth/")))
+             (cond ((equal command "bootstrap") (bootstrap :name (option "--name" opts) :state-root root))
+                   ((equal command "notify") (notify :state-root root))
+                   (t (manage :state-root root :port (port-option "--port" opts "7474")
+                               :swank-port (port-option "--swank-port" opts "4005"))
+                      (unwind-protect (loop while *http-server* do (sleep 1)) (stop-server))))) 0)
           ((equal command "observe")
            (when path (error "observe takes no arguments.")) (print-data (observe-debian)) 0)
           ((equal command "init-repo")

@@ -47,16 +47,17 @@
             :run run :port port :hostname hostname :state-directory state-directory))
 
 (defstruct (machine (:constructor %machine))
-  release packages services maintenance administrators)
+  name release packages services maintenance administrators)
 
-(defun machine (&key (release "trixie") packages services
+(defun machine (&key name (release "trixie") packages services
                      (maintenance (maintenance)) administrators)
   (validate-machine
-   (%machine :release release :packages packages :services services
+   (%machine :name name :release release :packages packages :services services
              :maintenance maintenance :administrators administrators)))
 
 (defun validate-machine (machine)
   (unless (typep machine 'machine) (error "Configuration must return a MACHINE."))
+  (when (machine-name machine) (validate-machine-name (machine-name machine)))
   (unless (member (machine-release machine) '("bookworm" "trixie") :test #'equal)
     (error "This prototype recognizes Debian bookworm and trixie."))
   (unless (typep (machine-maintenance machine) 'maintenance) (error "Invalid maintenance policy."))
@@ -97,13 +98,20 @@
 
 (defun machine-data (machine)
   (let ((window (machine-maintenance machine)))
-    (list :release (machine-release machine)
+    (list :name (machine-name machine) :release (machine-release machine)
           :packages (sort (copy-list (machine-packages machine)) #'string<)
           :services (mapcar #'service-data
                             (sort (copy-list (machine-services machine)) #'string< :key #'service-name))
           :maintenance (list :start (maintenance-start window) :end (maintenance-end window)
                              :timezone (maintenance-timezone window))
           :administrators (sort (copy-list (machine-administrators machine)) #'string<))))
+
+(defun validate-machine-name (name)
+  (unless (and (stringp name) (<= 1 (length name) 63)
+               (simple-name-p (string-downcase name))
+               (alphanumericp (char name (1- (length name)))))
+    (error "Give your pet a hostname-friendly name: letters, numbers, and hyphens, beginning with a letter."))
+  name)
 
 (defun digest-data (data)
   (let ((*print-pretty* nil) (*print-readably* t) (*package* (find-package :cl-user)))
@@ -131,6 +139,12 @@
          (progn (let ((*print-readably* t) (*package* (find-package :cl-user)))
                   (write data :stream stream))
                 (terpri stream) (finish-output stream) (close stream)
-                (uiop:rename-file-overwriting-target temporary path))
+                (uiop:rename-file-overwriting-target temporary (exact-target-pathname path)))
       (when (probe-file temporary) (delete-file temporary))))
   data)
+
+(defun exact-target-pathname (path)
+  ;; CL:RENAME-FILE inherits a missing target type from the source. Prevent an
+  ;; extensionless name such as /usr/bin/hearth from becoming hearth.new.
+  (let ((pathname (pathname path)))
+    (if (pathname-type pathname) pathname (make-pathname :type :unspecific :defaults pathname))))

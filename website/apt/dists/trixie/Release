@@ -1,0 +1,19 @@
+Origin: Hearth
+Label: Hearth development preview
+Suite: trixie
+Codename: trixie
+Architectures: amd64
+Components: main
+Date: Tue, 08 Dec 2026 10:35:13 +0000
+MD5Sum:
+ f16847cd08c275d1065b75fdacb6035e 776 main/binary-amd64/Packages
+ 67858e09e5d4ed507d74fd5ed9a90fe4 556 main/binary-amd64/Packages.gz
+SHA1:
+ d3c52d089aee9942d8fff24d7ad8032f1fb56822 776 main/binary-amd64/Packages
+ c4f951ffb240f2b44b98dc494eb9ea3836e108f6 556 main/binary-amd64/Packages.gz
+SHA256:
+ 45be673f2adc919af27bbbe728cae7fe87a677886ee200719c0325687cc7a287 776 main/binary-amd64/Packages
+ 82cc2125ba396d04d2d55e4a3eb8e66c82b7314878fcbf0f66adca9ae5117e2c 556 main/binary-amd64/Packages.gz
+SHA512:
+ d1e865616e7d85cceab654ce14eb0660d4dbdfa1b7cd19d15702d22826812ae7d6e9d52ee3ee64a890fd2718177c49250288eb7396a8d39c110af56ba9685a20 776 main/binary-amd64/Packages
+ a29912b741c6d5ea612fe1a29d688d1f1007814de5b86295ef2868ffb18470d01fad664f903b1a73fea89ac3eb3c792716943abea0c9e20885a3796aa2564b10 556 main/binary-amd64/Packages.gz

@@ -1,0 +1,8 @@
+# Refresh the distribution deliberately with the regression suites.
+ql :all 2026-11-29
+
+# Swank is shipped inside the executable, including its interactive extensions.
+github slime slime/slime :ref ef2af895a9e79306f0789e72b101aa39e960c900
+
+# Native package construction is a development dependency, never shipped in the image.
+git linux-packaging https://gitlab.com/ralt/linux-packaging.git :ref b2f5fc7f6b06c468ab895beca7bef2a26434daf6

@@ -1,0 +1,3 @@
+# Debian Packages indexes require a blank paragraph separator at EOF.
+website/apt/dists/** whitespace=-blank-at-eof linguist-generated=true
+website/apt/pool/** binary linguist-generated=true

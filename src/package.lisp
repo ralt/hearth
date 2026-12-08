@@ -6,7 +6,8 @@
            :maintenance-open-p :next-maintenance :observe-debian :read-observation
            :write-observation :render-units :render-service-unit
            :repository-head :initialize-repository :git-dispatch-command
-           :apply-configuration :serve :stop-server :main :*configuration* :*current-plan*))
+           :apply-configuration :bootstrap :manage :notify :serve :stop-server :main
+           :*configuration* :*current-plan*))
 
 (defpackage :hearth-user
   (:use :cl :hearth))

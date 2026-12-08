@@ -1,0 +1,5 @@
+(load (merge-pathnames "tools-load.lisp" *load-truename*))
+(uiop:symbol-call :ql :quickload "hearth-packaging" :silent t)
+(asdf:make "hearth-deb")
+(when (member "--repository" (uiop:command-line-arguments) :test #'equal)
+  (hearth-packaging:generate-repository))

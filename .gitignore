@@ -1,5 +1,7 @@
 /build/
 /.cache/
 /.state/
+/.qlot/
+/.tools/
 *.fasl
 __pycache__/

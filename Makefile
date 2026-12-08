@@ -1,16 +1,35 @@
 SBCL ?= sbcl
+.DEFAULT_GOAL := build
 export XDG_CACHE_HOME := $(CURDIR)/.cache
 
-.PHONY: build test check smoke preview plan
+.PHONY: deps build test check smoke preview plan vm-up vm-down vm-ssh vm-test vm-managed package repository
+deps:
+	$(SBCL) --script scripts/deps.lisp install
 build:
 	$(SBCL) --no-userinit --non-interactive --load scripts/build.lisp
 test:
 	$(SBCL) --no-userinit --non-interactive --load scripts/test.lisp
 check: test
-	python3 scripts/check-site.py
+	$(SBCL) --script scripts/check-site.lisp
 smoke: build
-	python3 scripts/smoke.py
+	$(SBCL) --script scripts/smoke.lisp
 preview:
-	python3 -m http.server 8787 --bind 127.0.0.1 --directory website
+	$(SBCL) --script scripts/preview.lisp
 plan: build
 	./build/hearth plan examples/hearth.lisp --observed examples/observed.sexp
+vm-up:
+	$(SBCL) --script scripts/vm.lisp up
+vm-down:
+	$(SBCL) --script scripts/vm.lisp down
+vm-ssh:
+	$(SBCL) --script scripts/vm.lisp ssh $(ARGS)
+vm-test:
+	$(SBCL) --script scripts/vm-test.lisp $(ARGS)
+vm-managed:
+	$(SBCL) --script scripts/vm-managed.lisp $(ARGS)
+vm-apt:
+	$(SBCL) --script scripts/vm-apt.lisp $(ARGS)
+package: build
+	$(SBCL) --script scripts/package.lisp
+repository:
+	$(SBCL) --script scripts/repository.lisp

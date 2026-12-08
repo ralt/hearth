@@ -29,6 +29,8 @@
                                         (sort (copy-tree (getf observed :packages)) #'string< :key #'first)))))
     (labels ((add (kind target &rest details)
                (push (make-action :kind kind :target target :details details) actions)))
+      (when (and (machine-name machine) (not (equal (machine-name machine) (getf observed :name))))
+        (add :name-machine (machine-name machine) :hostname (string-downcase (machine-name machine))))
       (when release-change
         (unless (and (equal current "bookworm") (equal target "trixie"))
           (push (format nil "Unsupported release transition: ~A to ~A." current target) blockers))

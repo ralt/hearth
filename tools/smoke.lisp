@@ -1,0 +1,108 @@
+(in-package :hearth-tools)
+
+(defun free-port ()
+  (let ((socket (make-instance 'sb-bsd-sockets:inet-socket :type :stream :protocol :tcp)))
+    (unwind-protect (progn (sb-bsd-sockets:socket-bind socket #(127 0 0 1) 0)
+                          (nth-value 1 (sb-bsd-sockets:socket-name socket)))
+      (sb-bsd-sockets:socket-close socket))))
+(defun swank-send (stream packet)
+  (let* ((body (sb-ext:string-to-octets packet :external-format :utf-8))
+         (header (sb-ext:string-to-octets (format nil "~6,'0X" (length body)) :external-format :ascii)))
+    (write-sequence header stream) (write-sequence body stream) (finish-output stream)))
+(defun swank-read (stream)
+  (let ((header (make-array 6 :element-type '(unsigned-byte 8))))
+    (unless (= 6 (read-sequence header stream)) (error "Incomplete Swank header"))
+    (let* ((count (parse-integer (sb-ext:octets-to-string header :external-format :ascii) :radix 16))
+           (body (make-array count :element-type '(unsigned-byte 8))))
+      (assert-that (<= 0 count 1048576) "Swank packet too large")
+      (unless (= count (read-sequence body stream)) (error "Incomplete Swank packet"))
+      (sb-ext:octets-to-string body :external-format :utf-8))))
+(defun swank-reply (stream)
+  (loop repeat 100 for packet = (swank-read stream) do
+    (when (uiop:string-prefix-p "(:debug " packet) (error "Swank debugger: ~A" packet))
+    (when (uiop:string-prefix-p "(:return " packet)
+      (assert-that (search ":ok" packet) packet) (return-from swank-reply packet)))
+  (error "No Swank reply"))
+(defun fetch (port path &optional (method "GET"))
+  (command (list "curl" "--silent" "--show-error" "--max-time" "5" "--request" method
+                  (format nil "http://127.0.0.1:~D~A" port path))))
+
+(fiveam:def-suite live-integration :in hearth-tests::hearth)
+(fiveam:in-suite live-integration)
+(fiveam:test executable-and-live-workshop
+  (with-temporary-directory (directory "hearth-smoke")
+    (let* ((binary (project "build/hearth")) (source (merge-pathnames "source/" directory))
+           (bare (merge-pathnames "vm.git/" directory)) (clone (merge-pathnames "clone/" directory))
+           (http (free-port)) (swank (free-port)) (log (merge-pathnames "server.log" directory)))
+      (fiveam:is (equal "0.1.0" (string-trim '(#\Newline) (command (list binary "--version")))))
+      (ensure-directories-exist source)
+      (command (list binary "init-repo" bare))
+      (command (list "git" "init" "-b" "main" source))
+      (text-file (merge-pathnames "hello.txt" source) "hello from Hearth")
+      (command (list "git" "-C" source "add" "."))
+      (command (list "git" "-C" source "-c" "user.name=Hearth" "-c" "user.email=test@example.invalid"
+                      "commit" "-m" "An application finds its home"))
+      (dolist (operation '("receive" "upload"))
+        (text-file (merge-pathnames (format nil "~A.sh" operation) directory)
+                    (format nil "#!/bin/sh~%SSH_ORIGINAL_COMMAND=~A exec ~A git-shell ~A~%"
+                            (hearth::shell-word (format nil "git-~A-pack 'vm.git'" operation))
+                            (hearth::shell-word (namestring binary)) (hearth::shell-word (namestring bare))) :mode #o700))
+      (command (list "git" "-C" source "push" (format nil "--receive-pack=~A" (merge-pathnames "receive.sh" directory)) bare "main"))
+      (command (list "git" "clone" "--no-local" (format nil "--upload-pack=~A" (merge-pathnames "upload.sh" directory)) bare clone))
+      (fiveam:is (equal "hello from Hearth" (uiop:read-file-string (merge-pathnames "hello.txt" clone))))
+      (let ((process (uiop:launch-program
+                       (list "env" (format nil "HOME=~A" directory) (namestring binary) "serve"
+                             (namestring (project "examples/hearth.lisp")) "--observed"
+                             (namestring (project "examples/observed.sexp")) "--port" (princ-to-string http)
+                             "--swank-port" (princ-to-string swank))
+                       :directory directory :input nil :output log :error-output :output)))
+        (unwind-protect
+             (progn
+               (assert-that (loop repeat 100 when (handler-case (equal "ok" (fetch http "/health")) (error () nil)) return t do (sleep .1))
+                            (format nil "Server failed: ~A" (uiop:read-file-string log)))
+               (fiveam:is (not (null (search ":HOST-MUTATION-ENABLED NIL" (fetch http "/status")))))
+               (fiveam:is (not (null (search "Operations" (fetch http "/")))))
+               (fiveam:is (equal "Method not allowed" (fetch http "/plan" "POST")))
+               (dolist (port (list http swank))
+                 (let ((lines (remove-if-not (lambda (line) (and (search (format nil ":~4,'0X" port) line)
+                                                                (search " 0A " line)))
+                                            (uiop:split-string (uiop:read-file-string #P"/proc/net/tcp") :separator '(#\Newline)))))
+                   (fiveam:is (not (null lines)))
+                   (fiveam:is (every (lambda (line) (search "0100007F:" line)) lines))))
+               (let ((socket (make-instance 'sb-bsd-sockets:inet-socket :type :stream :protocol :tcp)))
+                 (unwind-protect
+                      (progn
+                        (sb-bsd-sockets:socket-connect socket #(127 0 0 1) swank)
+                        (let ((stream (sb-bsd-sockets:socket-make-stream socket :input t :output t
+                                                                       :element-type '(unsigned-byte 8) :buffering :none)))
+                          (sb-sys:with-deadline (:seconds 10)
+                            (swank-send stream "(:emacs-rex (swank:connection-info) \"CL-USER\" t 1)")
+                            (fiveam:is (not (null (search ":lisp-implementation" (swank-reply stream)))))
+                            (let ((form "(progn (defun hearth::status-handler () \"live-hearth\") :updated)"))
+                              (swank-send stream (format nil "(:emacs-rex (swank:eval-and-grab-output ~S) \"CL-USER\" t 2)" form))
+                              (swank-reply stream))
+                            (fiveam:is (equal "live-hearth" (fetch http "/status"))))))
+                   (sb-bsd-sockets:socket-close socket))))
+          (uiop:terminate-process process :urgent t) (uiop:wait-process process))))))
+
+(fiveam:test notification-channel
+  (with-temporary-directory (directory "hearth-notification")
+    (let ((socket (make-instance 'sb-bsd-sockets:local-socket :type :stream))
+          (previous-root hearth::*management-root*)
+          (previous-pending hearth::*reconciliation-pending*))
+      (unwind-protect
+           (progn
+             (sb-bsd-sockets:socket-bind socket (hearth::control-path directory))
+             (sb-posix:chmod (hearth::control-path directory) #o600)
+             (sb-bsd-sockets:socket-listen socket 8)
+             (setf hearth::*management-root* directory hearth::*notification-socket* socket
+                   hearth::*management-running* t hearth::*reconciliation-pending* nil
+                   hearth::*notification-thread* (sb-thread:make-thread #'hearth::notification-loop))
+             (sb-sys:with-deadline (:seconds 5)
+               (fiveam:is (eq :queued (hearth:notify :state-root directory))))
+             (fiveam:is (not (null hearth::*reconciliation-pending*))))
+        (hearth::stop-management)
+        (setf hearth::*management-root* previous-root hearth::*reconciliation-pending* previous-pending)))))
+
+(defun run-smoke ()
+  (unless (fiveam:run! 'live-integration) (error "Executable integration failed.")))

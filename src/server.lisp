@@ -5,6 +5,10 @@
 (defvar *configuration-path* nil)
 (defvar *observation-path* nil)
 (defvar *plan-lock* (sb-thread:make-mutex :name "hearth plan"))
+(defvar *management-root* nil)
+(defvar *management-status* nil)
+(defvar *machine-name* nil)
+(defvar *stop-management-hook* nil)
 
 (defun action-data (action)
   (list :kind (action-kind action) :target (action-target action) :details (action-details action)))
@@ -29,19 +33,64 @@
   (let ((*print-pretty* t) (*package* (find-package :cl-user))) (write-to-string data)))
 
 (defun status-handler ()
-  (data-response (list :name "hearth" :version +version+ :mode :preview
-                       :host-mutation-enabled nil
+  (data-response (list :name "hearth" :version +version+ :mode (if *management-root* :managed :preview)
+                       :machine-name *machine-name*
+                       :host-mutation-enabled (not (null *management-root*))
+                       :state *management-status*
                        :generation (plan-generation *current-plan*)
                        :changes (length (plan-actions *current-plan*)))))
 
 (defun plan-handler () (data-response (plan-data *current-plan*)))
+
+(defun logs-handler ()
+  (let* ((name (hunchentoot:get-parameter "service"))
+         (service (and *configuration* (find name (machine-services *configuration*) :key #'service-name :test #'equal))))
+    (unless service (setf (hunchentoot:return-code*) 404) (return-from logs-handler "Unknown service"))
+    (setf (hunchentoot:content-type*) "text/plain; charset=utf-8"
+          (hunchentoot:header-out "Cache-Control") "no-store")
+    (when (equal (hunchentoot:get-parameter "download") "1")
+      (setf (hunchentoot:header-out "Content-Disposition")
+            (format nil "attachment; filename=hearth-~A.log" name)))
+    (uiop:run-program (list "journalctl" "--unit" (application-unit-name name)
+                            "--no-pager" "--lines" "1000" "--output" "short-iso") :output :string)))
+
+(defun escape-html (value)
+  (with-output-to-string (stream)
+    (loop for char across (princ-to-string value) do
+      (write-string (case char (#\& "&amp;") (#\< "&lt;") (#\> "&gt;") (#\" "&quot;")
+                          (#\' "&#39;") (otherwise (string char))) stream))))
+
+(defun dashboard-handler ()
+  (setf (hunchentoot:content-type*) "text/html; charset=utf-8"
+        (hunchentoot:header-out "Cache-Control") "no-store"
+        (hunchentoot:header-out "Content-Security-Policy")
+        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+  (with-output-to-string (stream)
+    (write-string "<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Operations · Hearth</title><style>body{font:17px/1.6 system-ui,sans-serif;max-width:1000px;margin:50px auto;padding:0 24px;color:#183c34;background:#fbfbf7}h1,h2{font-family:Georgia,serif;font-weight:400}h1{font-size:52px;margin:0}a{color:inherit;text-underline-offset:4px}nav{display:flex;gap:25px;margin:20px 0 35px}section{border-top:1px solid #dce1d7;padding:15px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;background:#eef1e8;padding:22px;border-radius:5px}li{margin:12px 0}small{color:#5e6f67}</style><h1>hearth.</h1><p>Your machine, in view.</p><nav><a href='/'>Refresh</a><a href='/status'>Machine state</a><a href='/plan'>Change plan</a></nav>" stream)
+    (when *machine-name* (format stream "<p>~A’s place.</p>" (escape-html *machine-name*)))
+    (format stream "<section><h2>~A</h2><p>~D planned changes.</p><small>Generation ~A</small></section>"
+            (if *management-root* "Machine management" "Read-only planning preview")
+            (length (plan-actions *current-plan*)) (escape-html (plan-generation *current-plan*)))
+    (when *management-status*
+      (format stream "<section><h2>Latest operation</h2><pre>~A</pre></section>"
+              (escape-html *management-status*)))
+    (format stream "<section><h2>Machine load</h2><pre>~A</pre></section>"
+            (escape-html (uiop:read-file-string #P"/proc/loadavg")))
+    (write-string "<section><h2>Application logs</h2><ul>" stream)
+    (dolist (service (when *configuration* (machine-services *configuration*)))
+      (let ((name (service-name service)))
+        (format stream "<li>~A · <a href='/logs?service=~A'>Read logs</a> · <a href='/logs?service=~A&amp;download=1'>Download logs</a></li>"
+                (escape-html name) name name)))
+    (write-string "</ul><small>Latest 1,000 journal entries per service. Refresh to see new output.</small></section></html>" stream)))
 
 (defclass hearth-acceptor (hunchentoot:acceptor) ())
 
 (defmethod hunchentoot:acceptor-dispatch-request ((acceptor hearth-acceptor) request)
   (declare (ignore acceptor))
   (if (string= (hunchentoot:request-method request) "GET")
-      (cond ((equal (hunchentoot:script-name request) "/health")
+      (cond ((equal (hunchentoot:script-name request) "/") (dashboard-handler))
+            ((equal (hunchentoot:script-name request) "/logs") (logs-handler))
+            ((equal (hunchentoot:script-name request) "/health")
              (setf (hunchentoot:content-type*) "text/plain; charset=utf-8") "ok")
             ((equal (hunchentoot:script-name request) "/status") (status-handler))
             ((equal (hunchentoot:script-name request) "/plan") (plan-handler))
@@ -50,6 +99,7 @@
                    (hunchentoot:header-out "Allow") "GET") "Method not allowed")))
 
 (defun stop-server ()
+  (when *stop-management-hook* (funcall *stop-management-hook*))
   (when *http-server*
     (hunchentoot:stop *http-server*) (setf *http-server* nil))
   (when *swank-port*
@@ -59,7 +109,8 @@
   "Start an inspectable planning controller. Both listeners are loopback-only."
   (when *http-server* (error "Hearth is already serving."))
   (setf *configuration-path* configuration *observation-path* observed)
-  (refresh-plan)
+  (if configuration (refresh-plan)
+      (setf *current-plan* (%plan "waiting-for-first-push" nil nil)))
   (handler-case
       (progn
         (setf *http-server* (make-instance 'hearth-acceptor :address "127.0.0.1" :port port
@@ -71,8 +122,8 @@
           (when switch (set switch nil)))
         (swank:create-server :interface "127.0.0.1" :port swank-port :dont-close t)
         (setf *swank-port* swank-port)
-        (format t "~&Hearth ~A: planning controller at http://127.0.0.1:~D~%Swank: 127.0.0.1:~D~%Host changes are disabled in this prototype.~%"
-                +version+ port swank-port)
+        (format t "~&Hearth ~A: ~A controller at http://127.0.0.1:~D~%Swank: 127.0.0.1:~D~%"
+                +version+ (if *management-root* "machine-management" "read-only planning") port swank-port)
         (finish-output))
     (error (condition) (stop-server) (error condition)))
   *http-server*)

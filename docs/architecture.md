@@ -7,12 +7,14 @@ application services.
 
 The core model is **configuration → observation → plan → apply → observation**.
 Notifications should wake this loop, with outstanding work derived from actual
-state. The apply CLI currently implements that operation on demand; a persistent
-Git-triggered management loop remains to be built.
+state. The persistent controller handles Git notifications through a root-only
+Unix socket and snapshots exact commits into worktrees. It also reconciles at
+startup and maintenance deadlines. The apply CLI exposes the same operation on
+demand.
 
 ## Model before transport
 
-A machine contains a target Debian release, packages, services, maintenance
+A machine contains a name, target Debian release, packages, services, maintenance
 policy, and administrator public keys. A service contains a user, build
 commands, runtime command, required packages, optional HTTP port/hostname, and
 persistent directory.
@@ -38,8 +40,8 @@ need tracking of build tools, headers, runtime libraries, and embedded code.
 
 All managed applications are reconsidered after a distribution upgrade. The
 controller embeds its own source bundle and rebuilds using the new Debian
-runtime and Lisp dependencies. This matters because Lisp code saved into an
-image does not change just because its source package was upgraded by APT.
+runtime and Qlot-locked Lisp dependencies. APT maintains native shared libraries;
+Lisp dependency changes arrive through reviewed lockfile updates and a rebuild.
 
 Debian's base `sha256sum` supplies fingerprints. Native package names are
 normalized so `libssl-dev:amd64` satisfies an unqualified requirement on an
@@ -82,10 +84,13 @@ claim Nix/Guix's isolated dependency closures or system rollback guarantees.
 Swank makes the controller itself an interactive workshop. OpenSSH supplies the
 explicit tunnel; public network access to the REPL is never configurable.
 
-## Next coherent slice
+## Distribution and next steps
 
-Install the binary's persistent management service, connect Git receipt to a
-local notification channel, snapshot exact commits, and reconcile after startup
-and maintenance deadlines. Then add the operations view on the same inspected
-state. Public routing and service migrations need concrete supported behavior
-before they can be advertised as working.
+linux-packaging builds the native Debian package, with shared-library
+dependencies and a small adapter for the existing saved image. Repogen creates
+the signed static APT tree published alongside the marketing site on GitHub
+Pages. Private signing material stays outside tracked/public files.
+
+Public routing, certificates, application secrets, service/data migrations,
+richer process/resource views, and bounded tracing need concrete supported
+behavior before they can be advertised as working.

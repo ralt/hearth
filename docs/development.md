@@ -1,37 +1,36 @@
 # Development
 
-Hearth uses Common Lisp on SBCL, with Hunchentoot for HTTP and Swank for live
-inspection and redefinition. The command-line executable contains the runtime,
-application code, Swank extensions, and the controller source needed for its
-own rebuild after a Debian upgrade.
+Hearth uses Common Lisp on SBCL, Hunchentoot for HTTP, and Swank for live
+inspection and redefinition. Development tools are Lisp too. Qlot manages the
+Lisp dependencies; Debian supplies the native shared libraries and tools.
 
-## Build on Debian
-
-Install build dependencies on your development machine:
+## Build
 
 ```sh
-sudo apt-get install sbcl cl-hunchentoot cl-local-time cl-swank git make
+sudo apt-get install sbcl curl git make libssl-dev
+make deps
 make build
 make check
 make smoke
 ```
 
-`make build` produces `build/hearth`. Compiler artifacts stay in `.cache/`.
-The native binary still uses system shared libraries, system timezone data, and
-Debian command-line tools. It is built for a particular architecture and libc
-baseline; a binary built on a newer Debian release may not run on an older one.
-Build on the oldest release you intend to bootstrap.
+`make deps` installs a checksum-pinned Qlot release under `.tools/`, then uses
+`qlfile.lock` to populate `.qlot/`. No global Lisp installation is modified.
+Compiler artifacts stay in `.cache/`. `scripts/load.lisp` loads the project
+Qlot environment and rejects runtime dependencies resolved outside it.
 
-The loader uses Debian's `/usr/share/common-lisp/source/`, with optional
-Quicklisp sources under `~/quicklisp/`. Set `QUICKLISP_HOME` or `SWANK_SOURCE`
-when your sources live elsewhere. It isolates ASDF's registry from unrelated
-project configuration. Prefer Debian-packaged sources when testing an upgrade.
+Update dependencies deliberately with `sbcl --script scripts/deps.lisp update`.
+Review both the lockfile and the regression results before committing an
+update. OS updates don't update Lisp code already saved into an image; a new
+lockfile and rebuild carry those changes into Hearth.
 
-Swank 2.27 on Bookworm and newer Swank systems expose their extensions
-differently; the loader supports both arrangements and preloads extensions into
-the saved executable.
+The executable is `build/hearth`. It contains the runtime, application code,
+Swank extensions, the controller's source bundle, and its Qlot manifests for
+rebuilding after an OS upgrade. Native libraries remain shared. Build a binary
+on the oldest Debian release it needs to run on. The published package targets
+Debian 13 amd64; an older host can build a compatible binary from source.
 
-## Try it without changing your machine
+## Inspect without changing the host
 
 ```sh
 ./build/hearth plan examples/hearth.lisp --observed examples/observed.sexp
@@ -40,35 +39,41 @@ the saved executable.
 ./build/hearth serve examples/hearth.lisp --observed examples/observed.sexp
 ```
 
-The fixture describes a Bookworm machine whose desired configuration targets
-Trixie. Planning does not install packages, write system units, or reboot.
+The fixture's desired release is Trixie while its observed release is Bookworm.
+Planning never writes system units, installs packages, or requests a reboot.
 `observe` reads the real host's Debian release and installed package inventory.
 
-The development server exposes `GET /health`, `GET /status`, and `GET /plan` on
-`127.0.0.1:7474`, with Swank on `127.0.0.1:4005`. It does not expose a mutation
-HTTP endpoint. Call `(hearth::refresh-plan)` through Swank to reread the
-configuration and observation. Results use readable S-expressions.
+The preview serves `/`, `/health`, `/status`, and `/plan` on
+`127.0.0.1:7474`, with Swank on `127.0.0.1:4005`. It has no mutation HTTP
+endpoint. Call `(hearth::refresh-plan)` through Swank to reread the fixture.
+Operational data uses readable S-expressions.
 
 ## Configuration
 
-`examples/hearth.lisp` is administrator code that constructs a machine value.
-The configuration language is ordinary Lisp, so you can compose service
-definitions with functions and reuse shared policy. Evaluating a configuration
-has administrator authority. Constructors themselves only construct and
-validate data; applying machine changes is a separate operation.
+`examples/hearth.lisp` is trusted administrator code that constructs a machine
+value. Compose service definitions with ordinary functions. The constructors
+only construct and validate data; applying machine changes is a separate
+operation. Configuration evaluation itself has administrator authority.
 
-Service commands are argument arrays, never shell strings. Shell execution
-remains possible when deliberately requested as an argument array such as
-`("sh" "-c" "...")`, because administrators are trusted.
+Commands are argument arrays rather than shell strings. Explicit shell use is
+possible with an array such as `("sh" "-c" "...")`, because administrators are
+trusted. Persistent application data belongs outside release directories.
 
-## Checks
+An optional `:name` sets the machine's name and hostname. Omitting it preserves
+the name chosen at bootstrap. Service names, machine names, and ports are
+validated before planning.
 
-`make check` runs regression checks for convergence, dependency changes, native
-package architecture names, maintenance windows and DST, service removal, Git
-command dispatch, and unit rendering. It also checks the site's local links and
-structure.
+## Tests and tools
 
-`make smoke` exercises the executable from a temporary working directory,
-pushes and clones through the Git dispatcher, verifies both listeners bind
-only to loopback, performs a real Swank handshake, and changes an HTTP handler
-through the running image. Temporary repositories and processes are removed.
+- `make check`: FiveAM core regressions plus static-site links, anchors, assets, and branding checks.
+- `make smoke`: a saved binary in a temporary directory, real Git push/clone through the Lisp dispatcher, HTTP behavior, loopback listeners, and a real Swank session that redefines an HTTP handler.
+- `make vm-test`: a real Debian VM and the native application/controller rebuild and reboot path.
+- `make vm-managed`: named bootstrap, a real root-SSH Git push, log export, and zero-change recovery after a controller restart.
+
+Tools live in `hearth/tools` and can be loaded and used from a REPL. Thin
+`scripts/*.lisp` entry points make them available from Make. VM disks and test
+credentials stay under ignored `build/vm/`; test-created local repositories and
+processes are cleaned up. See [testing](testing.md) for running the VM suites.
+
+`make preview` starts the marketing site with Hunchentoot at
+`http://127.0.0.1:8787`. It has no frontend dependency installation or build step.

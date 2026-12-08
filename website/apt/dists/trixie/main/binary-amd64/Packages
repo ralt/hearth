@@ -1,0 +1,18 @@
+Package: hearth
+Version: 0.1.0
+Architecture: amd64
+Filename: pool/main/h/hearth/hearth_0.1.0_amd64.deb
+Size: 13283778
+MD5sum: 83b34a614f3d91c47040957a17a50dad
+SHA1: e281ef0217991cef6c04426d09745b643be729d3
+SHA256: f1e538f93e4fa8422b1cca3b0b78404e2d59d3abd9d1a85cd00c7bb305d92cde
+SHA512: 7e1540f45e4c964a3b1f0002db060c0d2977e7efad0d810c6e19a38c21af098d2d64e350e0bcfbe3c86c4aaba704172fd9e1e63e8efc647c2a378c11528721e0
+Maintainer: Florian Margaine <florian@margaine.com>
+Homepage: https://margaine.com/hearth/
+Description: A self-hosted PaaS with Debian at heart. Pet, not cattle.
+Depends: ca-certificates, coreutils, curl, git, libc6 (>= 2.41), libssl3t64, passwd, systemd, tar, tzdata, util-linux, zlib1g
+Vendor: none
+Installed-Size: 13594
+Section: default
+Priority: optional
+

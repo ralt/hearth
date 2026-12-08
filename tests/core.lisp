@@ -1,10 +1,13 @@
 (defpackage :hearth-tests (:use :cl) (:export :run))
 (in-package :hearth-tests)
 
+(fiveam:def-suite hearth)
+(fiveam:in-suite hearth)
+
 (defvar *checks* 0)
 (defun check (truth description)
   (incf *checks*)
-  (unless truth (error "Regression: ~A" description)))
+  (fiveam:is (not (null truth)) "~A" description))
 (defmacro rejects (&body body)
   `(handler-case (progn ,@body nil) (error () t)))
 (defun timestamp (value) (local-time:parse-timestring value))
@@ -24,7 +27,7 @@
                                :build-input (hearth::build-input service observed revision "trixie"))))
     observed))
 
-(defun run ()
+(fiveam:test core-regressions
   (setf *checks* 0)
   (let ((window (hearth:maintenance)))
     (check (hearth:maintenance-open-p window (at "03:00:00")) "04:00 Paris opens in winter")
@@ -49,6 +52,9 @@
          "native package architecture normalized")
   (check (equal "libssl-dev:i386" (hearth::normalize-installed-package "libssl-dev:i386" "i386" "amd64"))
          "foreign architecture preserved")
+  (when (equal (hearth::os-release-value "ID") "debian")
+    (check (assoc "libc6" (getf (hearth:observe-debian) :packages) :test #'equal)
+           "real dpkg observation includes the native libc package"))
   (check (rejects (hearth:service "website" :run "make")) "commands are arrays")
   (check (rejects (hearth:service "Bad/name" :run '("true"))) "service identifier validation")
   (check (rejects (hearth:machine :services (list (sample-service) (sample-service)))) "duplicate service")
@@ -95,6 +101,7 @@
   (check (rejects (hearth:git-dispatch-command "git-upload-pack '/etc'" #P"/tmp/vm.git")) "other repo rejected")
   (let ((unit (hearth:render-service-unit (sample-service))))
     (check (search "User=website" unit) "unit runs as application user")
+    (check (search "WorkingDirectory=/var/lib/hearth/current/" unit) "working directory is a path, not shell-quoted")
     (check (search "StandardOutput=journal" unit) "unit journals logs")
     (check (search "/var/lib/hearth/current/./bin/website" unit) "unit points at release"))
   (check (equal "\"100%%$$HOME\"" (hearth::unit-argument "100%$HOME")) "systemd expansion escaped")
@@ -106,4 +113,14 @@
     (close stream)
     (hearth:write-observation path '(:release "trixie" :packages nil))
     (check (equal (hearth:read-observation path) '(:release "trixie" :packages nil)) "observation round trip"))
-  (format t "~&~D regression checks passed.~%" *checks*))
+  (uiop:with-temporary-file (:pathname path :stream stream)
+    (close stream)
+    (let ((target (make-pathname :name (concatenate 'string (pathname-name path) "-executable") :type :unspecific :defaults path)))
+      (unwind-protect
+           (progn (hearth::write-text-file target "an executable without an extension")
+                  (check (probe-file target) "atomic writes preserve extensionless target names"))
+        (when (probe-file target) (delete-file target)))))
+  (format t "~&~D core checks evaluated.~%" *checks*))
+
+(defun run ()
+  (unless (fiveam:run! 'hearth) (error "Hearth regression suite failed.")))

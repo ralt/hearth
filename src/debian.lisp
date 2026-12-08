@@ -16,13 +16,16 @@
         (native (string-trim '(#\Newline #\Return)
                              (uiop:run-program '("dpkg" "--print-architecture") :output :string))))
     (dolist (line (uiop:split-string
-                   (uiop:run-program '("dpkg-query" "-W" "-f=${binary:Package}\t${Version}\t${db:Status-Status}\t${Architecture}\n")
+                   (uiop:run-program (list "dpkg-query" "-W"
+                                           (format nil "-f=${binary:Package}~C${Version}~C${db:Status-Status}~C${Architecture}~%"
+                                                   #\Tab #\Tab #\Tab))
                                      :output :string) :separator '(#\Newline)))
       (let ((fields (uiop:split-string line :separator '(#\Tab))))
         (when (and (= (length fields) 4) (equal (third fields) "installed"))
           (push (list (normalize-installed-package (first fields) (fourth fields) native)
                       (second fields)) packages))))
-    (list :release (os-release-value "VERSION_CODENAME")
+    (list :name (string-trim '(#\Space #\Newline #\Return) (uiop:read-file-string #P"/etc/hostname"))
+          :release (os-release-value "VERSION_CODENAME")
           :packages (sort packages #'string< :key #'first)
           :services nil :reboot-required (not (null (probe-file #P"/run/reboot-required"))))))
 
@@ -50,13 +53,22 @@
   (with-output-to-string (stream)
     (format stream "[Unit]~%Description=Hearth application ~A~%After=network.target~%~%" (service-name service))
     (format stream "[Service]~%Type=simple~%User=~A~%WorkingDirectory=~A~%"
-            (service-user service) (unit-argument (namestring (uiop:ensure-directory-pathname release-root))))
+            (service-user service) (unit-directory (namestring (uiop:ensure-directory-pathname release-root))))
     (format stream "ExecStart=~{~A~^ ~}~%Restart=on-failure~%RestartSec=3~%"
             (mapcar #'unit-argument
                     (cons (namestring (merge-pathnames (first (service-run service)) release-root))
                           (rest (service-run service)))))
     (format stream "NoNewPrivileges=true~%PrivateTmp=true~%StandardOutput=journal~%StandardError=journal~%")
     (format stream "SyslogIdentifier=hearth-~A~%~%[Install]~%WantedBy=multi-user.target~%" (service-name service))))
+
+(defun unit-directory (value)
+  ;; WorkingDirectory is a path-valued directive, not an ExecStart argument.
+  ;; Adding shell-style quotes makes those quotes part of the actual path.
+  (unless (and (single-line-p value) (uiop:absolute-pathname-p value))
+    (error "Working directory must be an absolute single-line path."))
+  (with-output-to-string (stream)
+    (loop for char across value do
+      (if (char= char #\%) (write-string "%%" stream) (write-char char stream)))))
 
 (defun render-units (machine output)
   (let ((directory (uiop:ensure-directory-pathname output)))

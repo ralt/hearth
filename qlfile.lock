@@ -1,0 +1,12 @@
+("quicklisp" .
+ (:class qlot/source/dist:source-dist
+  :initargs (:distribution "https://beta.quicklisp.org/dist/quicklisp.txt" :%version "2026-11-29")
+  :version "2026-11-29"))
+("slime" .
+ (:class qlot/source/github:source-github
+  :initargs (:repos "slime/slime" :ref "ef2af895a9e79306f0789e72b101aa39e960c900" :branch nil :tag nil)
+  :version "github-ef2af895a9e79306f0789e72b101aa39e960c900"))
+("linux-packaging" .
+ (:class qlot/source/git:source-git
+  :initargs (:remote-url "https://gitlab.com/ralt/linux-packaging.git" :ref "b2f5fc7f6b06c468ab895beca7bef2a26434daf6")
+  :version "git-b2f5fc7f6b06c468ab895beca7bef2a26434daf6"))

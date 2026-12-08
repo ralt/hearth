@@ -15,6 +15,13 @@
 
 (defun state-path (relative) (merge-pathnames relative *apply-root*))
 
+(defun controller-location (&optional (root *apply-root*))
+  (let* ((record (merge-pathnames "controller-location.sexp" root))
+         (path (if (probe-file record) (getf (read-observation record) :path) "/usr/local/bin/hearth")))
+    (unless (member path '("/usr/bin/hearth" "/usr/local/bin/hearth") :test #'equal)
+      (error "Invalid controller installation path: ~S" path))
+    (pathname path)))
+
 (defun save-apply-state (&rest properties)
   (loop for (key value) on properties by #'cddr do (setf (getf *apply-state* key) value))
   (write-observation (state-path "state.sexp") *apply-state*))
@@ -26,7 +33,7 @@
     (unwind-protect
          (progn (write-string text stream) (finish-output stream) (close stream)
                 (sb-posix:chmod temporary mode)
-                (uiop:rename-file-overwriting-target temporary path))
+                (uiop:rename-file-overwriting-target temporary (exact-target-pathname path)))
       (when (probe-file temporary) (delete-file temporary))))
   path)
 
@@ -38,12 +45,26 @@
 
 (defun managed-observation ()
   (let ((observed (observe-debian)))
+    (when (probe-file (state-path "identity.sexp"))
+      (setf (getf observed :name) (getf (read-observation (state-path "identity.sexp")) :name)))
     (setf (getf observed :services)
           (loop for prior in (getf *apply-state* :services)
                 for copy = (copy-tree prior)
                 do (setf (getf copy :running) (system-active-p (application-unit-name (getf copy :name))))
                 collect copy))
     observed))
+
+(defun set-machine-name (name root)
+  (validate-machine-name name)
+  (let* ((hostname (string-downcase name))
+         (identity (list :name name :hostname hostname))
+         (path (merge-pathnames "identity.sexp" root)))
+    (unless (equal hostname (string-trim '(#\Space #\Newline #\Return)
+                                         (uiop:read-file-string #P"/etc/hostname")))
+      (host-command (list "hostnamectl" "set-hostname" hostname)))
+    (unless (and (probe-file path) (equal identity (read-observation path)))
+      (write-observation path identity))
+    identity))
 
 (defun apt-command (&rest arguments)
   (host-command (append '("env" "DEBIAN_FRONTEND=noninteractive" "NEEDRESTART_MODE=l"
@@ -69,7 +90,9 @@
                           '("http://deb.debian.org/" "https://deb.debian.org/"
                             "http://security.debian.org/" "https://security.debian.org/"))
                     (member word '("mirror+file:/etc/apt/mirrors/debian.list"
-                                   "mirror+file:/etc/apt/mirrors/debian-security.list") :test #'equal))
+                                   "mirror+file:/etc/apt/mirrors/debian-security.list"
+                                   "mirror+file:///etc/apt/mirrors/debian.list"
+                                   "mirror+file:///etc/apt/mirrors/debian-security.list") :test #'equal))
           (error "Release upgrade needs a recipe for this APT source: ~A (~A)." word path)))))
   (let ((held (string-trim '(#\Space #\Newline #\Return)
                            (uiop:run-program '("apt-mark" "showhold") :output :string))))
@@ -104,7 +127,7 @@
   (apt-command "dist-upgrade")
   (unless (equal (os-release-value "VERSION_CODENAME") target)
     (error "APT finished, but the observed Debian release is not ~A." target))
-  (save-apply-state :phase :packages-upgraded))
+  (save-apply-state :phase :packages-upgraded :last-package-check (get-universal-time)))
 
 (defun rebuild-controller ()
   (unless *embedded-controller-files*
@@ -114,11 +137,12 @@
       (write-text-file (merge-pathnames (car file) source) (cdr file)))
     (host-command (list "env" (format nil "XDG_CACHE_HOME=~A" (state-path "controller/cache/"))
                         "sbcl" "--no-userinit" "--non-interactive" "--load" "scripts/build.lisp") :directory source)
-    (let ((new #P"/usr/local/bin/hearth.new"))
+    (let* ((target (controller-location))
+           (new (make-pathname :type "new" :defaults target)))
       (ensure-directories-exist new)
       (uiop:copy-file (merge-pathnames "build/hearth" source) new)
       (sb-posix:chmod new #o755)
-      (uiop:rename-file-overwriting-target new #P"/usr/local/bin/hearth"))
+      (uiop:rename-file-overwriting-target new (exact-target-pathname target)))
     (save-apply-state :phase :controller-rebuilt :controller-rebuilt t)))
 
 (defun ensure-service-user (service)
@@ -233,17 +257,28 @@ The caller must deliberately choose this entry point; planning never calls it."
                       (upgrading (or (not (equal target (getf observed :release)))
                                      (and (getf *apply-state* :release-target)
                                           (not (getf *apply-state* :controller-rebuilt)))))
-                      (missing (set-difference (required-packages machine) (mapcar #'first (getf observed :packages)) :test #'equal)))
+                      (missing (set-difference (required-packages machine) (mapcar #'first (getf observed :packages)) :test #'equal))
+                      (controller-rebuilt-now nil))
                  (when (plan-blockers plan) (error "Blocked: ~{~A~^; ~}" (plan-blockers plan)))
                  (when (and (or upgrading missing) (not open))
                    (save-apply-state :phase :waiting-for-maintenance)
                    (return-from apply-configuration :deferred))
+                 (when (machine-name machine) (set-machine-name (machine-name machine) *apply-root*))
                  (when upgrading
                    (upgrade-release (or (getf *apply-state* :release-from) (getf observed :release)) target)
                    (rebuild-controller))
+                 (when (and open (not upgrading)
+                            (>= (- (get-universal-time) (getf *apply-state* :last-package-check 0)) (* 24 60 60)))
+                   (apt-command "update") (apt-command "upgrade")
+                   (save-apply-state :last-package-check (get-universal-time)))
                  (when missing
                    (apt-command "update") (apply #'apt-command "install" missing))
-                 (setf observed (managed-observation))
+                 (let ((after (managed-observation)))
+                   (when (and (not upgrading)
+                              (not (equal (getf after :packages) (getf observed :packages))))
+                     (rebuild-controller)
+                     (setf controller-rebuilt-now t))
+                   (setf observed after))
                  (save-apply-state :phase :applying-services :desired-revision revision)
                  (apply-services machine observed source revision)
                  (save-apply-state :phase :ready :active-revision revision :last-error nil
@@ -259,7 +294,10 @@ The caller must deliberately choose this entry point; planning never calls it."
                      (if (maintenance-open-p (machine-maintenance machine))
                          (progn (save-apply-state :phase :reboot-requested)
                                 (host-command '("systemctl" "reboot")))
-                         (save-apply-state :phase :waiting-for-reboot))))
+                         (save-apply-state :phase :waiting-for-reboot)))
+                   (when (and controller-rebuilt-now (not pending)
+                              (probe-file #P"/etc/systemd/system/hearth.service"))
+                     (host-command '("systemctl" "try-restart" "--no-block" "hearth.service"))))
                  :ready)
              (error (condition)
                (save-apply-state :last-error (princ-to-string condition))
