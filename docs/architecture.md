@@ -75,6 +75,20 @@ eligibility is checked at execution time. A window that has closed cannot grant
 permission to a late reboot. Journaling and observed state support retries;
 broader interruption and failure-injection coverage is still required.
 
+## Observations belong to the live image
+
+One Lisp collector reads native kernel and systemd counters independently of
+open browser tabs. A bounded in-memory ring retains roughly an hour of history.
+Global observations, raw counters, request statistics and the apply journal
+remain inspectable through Swank. Read-only JSON and server-sent events expose
+the same state to local browser assets saved inside the executable. No remote
+telemetry service or extra metrics daemon is required.
+
+The interface maps the evaluated machine declaration into readable fields and
+keeps desired configuration distinct from observed runtime state. An accepted
+commit, an active release, a current process and a successful HTTP request are
+different facts. See [observability](observability.md) for measurement semantics.
+
 ## Inspirations
 
 Guix's service composition suggests declarations that contribute packages,
@@ -98,5 +112,4 @@ packages. Git describes explicit incoming/outgoing nftables rules; SSH uses
 keys and Fail2ban. The controller checks persistent configuration and observed
 runtime state, then repairs drift. See [security](security.md) for boundaries.
 
-Application secrets, service/data migrations, richer process/resource views,
-and bounded tracing remain unfinished.
+Application secrets, service/data migrations, and bounded tracing remain unfinished.

@@ -1,5 +1,8 @@
 (load (merge-pathnames "load.lisp" *load-truename*))
 (ensure-directories-exist (merge-pathnames "build/" *hearth-root*))
+;; Bake the local interface into the image; no source checkout, CDN, or asset
+;; server is required on the managed machine. Refresh even when only UI changed.
+(setf hearth::*dashboard-assets* (hearth::load-dashboard-assets))
 ;; Remember this image's native build environment. The running controller uses
 ;; it to notice Debian changes which require a rebuild. This currently hashes
 ;; the whole installed package inventory rather than an exact dependency graph.
@@ -15,7 +18,9 @@
                                "src/package.lisp" "src/model.lisp" "src/maintenance.lisp"
                                "src/plan.lisp" "src/debian.lisp" "src/git.lisp" "src/apply.lisp" "src/static.lisp"
                                "src/firewall.lisp" "src/protection.lisp" "src/git-access.lisp" "src/administrators.lisp" "src/receive.lisp" "src/routing.lisp"
-                               "src/server.lisp" "src/bootstrap-config.lisp" "src/manage.lisp" "src/main.lisp")
+                               "src/statistics.lisp" "src/server.lisp" "src/metrics.lisp" "src/dashboard.lisp"
+                               "ui/index.html" "ui/dashboard.css" "ui/dashboard.js" "ui/hearth.svg"
+                               "src/bootstrap-config.lisp" "src/manage.lisp" "src/main.lisp")
             collect (cons relative (uiop:read-file-string (merge-pathnames relative *hearth-root*)))))
 ;; Load extensions before saving so basic SLIME inspection/redefinition does not
 ;; require the build machine's Swank source tree on the target VM.

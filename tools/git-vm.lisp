@@ -41,7 +41,7 @@
         (keys (guest "sha256sum /root/.ssh/authorized_keys"))
         (application (guest "systemctl show hearth-example.service --property=MainPID --value")))
     (command (append (ssh-arguments) '("cat > /tmp/hearth-upgrade.deb"))
-             :input (project "build/packages/hearth_0.3.0_amd64.deb"))
+             :input (project (format nil "build/packages/hearth_~A_amd64.deb" hearth::+version+)))
     (guest "DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/hearth-upgrade.deb > /opt/hearth/build/git-package-upgrade.log 2>&1")
     (fiveam:is (equal application (guest "systemctl show hearth-example.service --property=MainPID --value")))
     (fiveam:is (equal (format nil "inactive~%") (guest "systemctl is-active hearth.service || true")))

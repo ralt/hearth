@@ -54,7 +54,7 @@
                (command (list "git" "-C" checkout "reset" "--hard" head)))
              (text-file (merge-pathnames "sites/docs/public/index.html" checkout) "A home for the docs.")
              (text-file (merge-pathnames "sites/docs/public/.secret" checkout) "Not public.")
-             (command (list "ln" "-s" "/etc/passwd" (merge-pathnames "sites/docs/public/escape" checkout)))
+             (command (list "ln" "-sfn" "/etc/passwd" (merge-pathnames "sites/docs/public/escape" checkout)))
              (text-file (merge-pathnames "apps/api/public/assets/logo.txt" checkout) "Assets served directly.")
              (text-file (merge-pathnames "jobs/README" checkout) "Working-directory fixture.")
              (dolist (file '("Makefile" "main.c"))

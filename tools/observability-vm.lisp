@@ -1,0 +1,81 @@
+(in-package :hearth-tools)
+
+(defun dashboard-string-field (text field)
+  (first (matches (format nil "\"~A\":\"([^\"]*)\"" field) text)))
+(defun dashboard-number-field (text field)
+  (let ((value (first (matches (format nil "\"~A\":([0-9]+)" field) text))))
+    (when value (parse-integer value))))
+(defun vm-overview () (guest "curl -fsS http://127.0.0.1:7474/api/overview"))
+
+(fiveam:in-suite vm-integration)
+(fiveam:test observed-vm
+  (vm-wait-ready)
+  (let* ((before (vm-overview))
+         (sequence (dashboard-number-field before "sequence"))
+         (pid (guest "systemctl show hearth-example.service -p MainPID --value")))
+    (fiveam:is (equal hearth::+version+ (dashboard-string-field before "version")))
+    (fiveam:is (equal "Maple" (dashboard-string-field before "name")))
+    (fiveam:is (equal "managed" (dashboard-string-field before "mode")))
+    (fiveam:is (not (null (search "\"runtime\":{\"state\":\"active\"" before))))
+    (fiveam:is (not (null (search "\"history\":[{" before))))
+    (fiveam:is (not (null (search "\"observations\":" before))))
+    (wait-guest-output "curl -fsS http://127.0.0.1:7474/api/overview"
+                       (format nil "\"sequence\":~D" (+ sequence 2)))
+    (fiveam:is (equal pid (guest "systemctl show hearth-example.service -p MainPID --value"))))
+  (unwind-protect
+       (progn
+         (guest "systemctl stop hearth-dashboard-cpu.service 2>/dev/null || true"
+                "systemctl reset-failed hearth-dashboard-cpu.service 2>/dev/null || true"
+                "systemd-run --unit=hearth-dashboard-cpu --property=RuntimeMaxSec=25 --property=StandardOutput=null /usr/bin/yes")
+         (let ((busy (wait-guest-output "curl -fsS http://127.0.0.1:7474/api/overview" "\"name\":\"yes\"")))
+           (fiveam:is (not (null (search "\"name\":\"yes\"" busy))))
+           (fiveam:is (not (null (search "\"cpu\":" busy))))))
+    (guest "systemctl stop hearth-dashboard-cpu.service 2>/dev/null || true"
+           "systemctl reset-failed hearth-dashboard-cpu.service 2>/dev/null || true"))
+  (with-temporary-directory (directory "hearth-observed")
+    (let ((checkout (merge-pathnames "maple/" directory)) (original nil) (active nil))
+      (command (append (git-transport-prefix) (list "clone" "git@127.0.0.1:vm.git" checkout)))
+      (setf original (uiop:read-file-string (merge-pathnames "hearth.lisp" checkout))
+            active (dashboard-string-field (vm-overview) "activeRevision"))
+      (unwind-protect
+           (let* ((broken (cl-ppcre:regex-replace ":build '\\(\\(\"make\"\\)\\)" original ":build '((\"/bin/false\"))"))
+                  (errors-before (dashboard-number-field (vm-overview) "reconciliation-errors"))
+                  (pid (guest "systemctl show hearth-example.service -p MainPID --value")))
+             (assert-that (not (equal broken original)) "The native app fixture must contain its make build command")
+             (let ((revision (push-vm-configuration checkout broken "Exercise a failed build in the operations view")))
+               (wait-guest-output "curl -fsS http://127.0.0.1:7474/api/overview" "\"phase\":\"failed\"")
+               (let ((failed (vm-overview)))
+                 (fiveam:is (equal active (dashboard-string-field failed "activeRevision")))
+                 (fiveam:is (equal revision (dashboard-string-field failed "desiredRevision")))
+                 (fiveam:is (equal pid (guest "systemctl show hearth-example.service -p MainPID --value")))
+                 (fiveam:is (> (dashboard-number-field failed "reconciliation-errors") errors-before))
+                 (fiveam:is (not (null (search "\"runtime\":{\"state\":\"active\"" failed)))))))
+        (vm-wait-ready (push-vm-configuration checkout original "Restore the healthy application after observability tests")))))
+  (fiveam:is (equal "405" (guest "curl -sS -X POST -o /dev/null -w '%{http_code}' http://127.0.0.1:7474/api/overview")))
+  (fiveam:is (equal "403" (guest "curl -sS -H 'Host: foreign.example' -o /dev/null -w '%{http_code}' http://127.0.0.1:7474/api/overview")))
+  (fiveam:is (not (null (search "GLIBC_RUNTIME=" (guest "curl -fsS http://127.0.0.1:8080/")))))
+  (format t "~&PASS: live kernel/systemd observations, increasing history/counters, real CPU activity, read-only API, and failed-build reporting with the prior application preserved.~%"))
+
+(fiveam:test dashboard-package-upgrade
+  ;; The user is upgrading from the preceding public preview, with the modern
+  ;; Git account already configured. Keep that real layout and its history.
+  (command (append (ssh-arguments) '("cat > /tmp/hearth-previous.deb")) :input (project "build/packages/hearth_0.3.0_amd64.deb"))
+  (guest "DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades /tmp/hearth-previous.deb > /opt/hearth/build/dashboard-previous.log 2>&1"
+         "/usr/bin/hearth bootstrap >> /opt/hearth/build/dashboard-previous.log 2>&1")
+  (vm-wait-ready)
+  (fiveam:is (equal (format nil "0.3.0~%") (guest "/usr/bin/hearth --version")))
+  (let ((head (guest "runuser -u git -- git --git-dir=/var/lib/hearth/repository.git rev-parse main"))
+        (pid (guest "systemctl show hearth-example.service -p MainPID --value")))
+    (text-file (vm-path "dashboard-apt-upgrade.log")
+               (guest "apt-get update" "DEBIAN_FRONTEND=noninteractive apt-get upgrade -y"))
+    (fiveam:is (equal (format nil "~A~%" hearth::+version+) (guest "/usr/bin/hearth --version")))
+    (fiveam:is (equal pid (guest "systemctl show hearth-example.service -p MainPID --value")))
+    (guest "/usr/bin/hearth bootstrap > /opt/hearth/build/dashboard-upgrade-bootstrap.log 2>&1")
+    (vm-wait-ready)
+    (fiveam:is (equal head (guest "runuser -u git -- git --git-dir=/var/lib/hearth/repository.git rev-parse main"))))
+  (wait-guest-output "curl -fsS http://127.0.0.1:7474/api/overview" "\"history\":[{")
+  (fiveam:is (equal hearth::+version+ (dashboard-string-field (vm-overview) "version")))
+  (fiveam:is (equal "Maple" (dashboard-string-field (vm-overview) "name")))
+  (fiveam:is (not (null (search "The pulse of the place" (guest "curl -fsS http://127.0.0.1:7474/")))))
+  (guest "rm -f /tmp/hearth-previous.deb")
+  (format t "~&PASS: public APT upgrade from 0.3.0, app continuity during package replacement, plain bootstrap, preserved Git history, and the live dashboard.~%"))

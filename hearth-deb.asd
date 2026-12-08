@@ -3,7 +3,7 @@
   :class "hearth-packaging:prebuilt-deb"
   :build-operation "linux-packaging:build-op"
   :package-name "hearth"
-  :version "0.3.0"
+  :version "0.4.0"
   :author "Florian Margaine <florian@margaine.com>"
   :description "A self-hosted PaaS with Debian at heart. Pet, not cattle."
   :license "GPL-3.0-only"

@@ -73,6 +73,7 @@ validated before planning.
 - `make vm-apps`: rejected main pushes, source working directories and users, static/proxy sites, and Git-managed SSH key rotation.
 - `make vm-routing`: native Nginx/Certbot, real local ACME issuance, renewal, rollback, and route retirement.
 - `make vm-security`: real IPv4/IPv6 packet filtering in both directions, explicit openings, automatic SSH bans, and protected reboot.
+- `make vm-observability`: live metrics/counters, real CPU activity, service observations, read-only API, and a failed Git build which preserves the previous active release.
 
 Tools live in `hearth/tools` and can be loaded and used from a REPL. Thin
 `scripts/*.lisp` entry points make them available from Make. VM disks and test
@@ -81,3 +82,11 @@ processes are cleaned up. See [testing](testing.md) for running the VM suites.
 
 `make preview` starts the marketing site with Hunchentoot at
 `http://127.0.0.1:8787`. It has no frontend dependency installation or build step.
+
+The operations interface is separate from the marketing site. Its local HTML,
+CSS and JavaScript live under `ui/` and are saved into the executable by
+`scripts/build.lisp`. Rebuild after asset edits, then run `hearth serve CONFIG`
+for a read-only preview. Preview graphs measure the computer running Hearth;
+the declared services are explicitly marked as not observed. The server and
+collector live in `src/server.lisp`, `src/metrics.lisp`, `src/dashboard.lisp`,
+and `src/statistics.lisp`. See [observability](observability.md) for the globals.

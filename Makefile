@@ -2,7 +2,7 @@ SBCL ?= sbcl
 .DEFAULT_GOAL := build
 export XDG_CACHE_HOME := $(CURDIR)/.cache
 
-.PHONY: deps build test check smoke preview plan vm-up vm-down vm-ssh vm-test vm-managed vm-apt vm-apt-upgrade vm-routing vm-security vm-bootstrap vm-git vm-apps package repository
+.PHONY: deps build test check smoke preview plan vm-up vm-down vm-ssh vm-test vm-managed vm-apt vm-apt-upgrade vm-routing vm-security vm-bootstrap vm-git vm-apps vm-observability vm-dashboard-upgrade package repository
 deps:
 	$(SBCL) --script scripts/deps.lisp install
 build:
@@ -41,6 +41,10 @@ vm-git:
 	$(SBCL) --script scripts/vm-git.lisp
 vm-apps:
 	$(SBCL) --script scripts/vm-apps.lisp
+vm-observability:
+	$(SBCL) --script scripts/vm-observability.lisp
+vm-dashboard-upgrade:
+	$(SBCL) --script scripts/vm-dashboard-upgrade.lisp
 package: build
 	$(SBCL) --script scripts/package.lisp
 repository:
