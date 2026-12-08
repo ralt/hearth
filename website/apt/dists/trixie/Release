@@ -4,16 +4,16 @@ Suite: trixie
 Codename: trixie
 Architectures: amd64
 Components: main
-Date: Tue, 08 Dec 2026 10:35:13 +0000
+Date: Tue, 08 Dec 2026 11:22:08 +0000
 MD5Sum:
- f16847cd08c275d1065b75fdacb6035e 776 main/binary-amd64/Packages
- 67858e09e5d4ed507d74fd5ed9a90fe4 556 main/binary-amd64/Packages.gz
+ ef7250c56b85ca8284c840e01c309988 1552 main/binary-amd64/Packages
+ de4d6d9968674c4437f40bd0fdfe9a54 751 main/binary-amd64/Packages.gz
 SHA1:
- d3c52d089aee9942d8fff24d7ad8032f1fb56822 776 main/binary-amd64/Packages
- c4f951ffb240f2b44b98dc494eb9ea3836e108f6 556 main/binary-amd64/Packages.gz
+ 89bc781ae98306039e4cb5a3628b48bb4bc962bc 1552 main/binary-amd64/Packages
+ 02617dabb4fb901fe2c50b634d1f58db62f2737b 751 main/binary-amd64/Packages.gz
 SHA256:
- 45be673f2adc919af27bbbe728cae7fe87a677886ee200719c0325687cc7a287 776 main/binary-amd64/Packages
- 82cc2125ba396d04d2d55e4a3eb8e66c82b7314878fcbf0f66adca9ae5117e2c 556 main/binary-amd64/Packages.gz
+ b19b12545184d7c685b52d3112a625bbdc5e76bdc89c4e55141631f6cdb28a29 1552 main/binary-amd64/Packages
+ eea78b7092638a19a234a4236864b7de930617621c4c0223cffaac64cab47e37 751 main/binary-amd64/Packages.gz
 SHA512:
- d1e865616e7d85cceab654ce14eb0660d4dbdfa1b7cd19d15702d22826812ae7d6e9d52ee3ee64a890fd2718177c49250288eb7396a8d39c110af56ba9685a20 776 main/binary-amd64/Packages
- a29912b741c6d5ea612fe1a29d688d1f1007814de5b86295ef2868ffb18470d01fad664f903b1a73fea89ac3eb3c792716943abea0c9e20885a3796aa2564b10 556 main/binary-amd64/Packages.gz
+ 46c8fa4d390de76bde433af21bc14725275725993d763b18efd88b1a593e96a86000ae3a730a698c9f1d4aa2f2648e75a29b126ca45c3bd37a181cc198503787 1552 main/binary-amd64/Packages
+ 127c7093e9c81a7ca272a7db8af8c11dc21c7ad5fac1b55fff6f38c2f0aa589fcd3024e8e2fb9db2357805e1e09871fd1058255a2699f474c5f63051ee6b6708 751 main/binary-amd64/Packages.gz
