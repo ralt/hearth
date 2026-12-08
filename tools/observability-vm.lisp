@@ -19,8 +19,9 @@
     (fiveam:is (not (null (search "\"runtime\":{\"state\":\"active\"" before))))
     (fiveam:is (not (null (search "\"history\":[{" before))))
     (fiveam:is (not (null (search "\"observations\":" before))))
-    (wait-guest-output "curl -fsS http://127.0.0.1:7474/api/overview"
-                       (format nil "\"sequence\":~D" (+ sequence 2)))
+    (assert-that (loop repeat 60 for current = (dashboard-number-field (vm-overview) "sequence")
+                       when (>= current (+ sequence 2)) return t do (sleep 2))
+                 "Live observation sequence did not advance")
     (fiveam:is (equal pid (guest "systemctl show hearth-example.service -p MainPID --value"))))
   (unwind-protect
        (progn

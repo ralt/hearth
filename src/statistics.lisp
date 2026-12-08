@@ -2,7 +2,8 @@
 
 (defvar *statistics* (let ((table (make-hash-table)))
                       (dolist (key '(:observations :observation-errors :http-requests :http-errors
-                                     :log-exports :reconciliations :reconciliation-errors :event-streams) table)
+                                     :log-exports :reconciliations :reconciliation-errors :event-streams
+                                     :package-cache-observations :package-cache-errors) table)
                         (setf (gethash key table) 0)))
   "Controller-lifetime counters keyed by keywords. Inspect through Swank; use STATISTICS-SNAPSHOT for a locked copy.
 Includes observations/errors, HTTP requests/errors, log exports, reconciliation attempts/errors, and the last apply-cycle duration.

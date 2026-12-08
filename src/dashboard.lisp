@@ -132,10 +132,11 @@
   (let* ((state *management-status*) (journal nil)
          (machine *configuration*) (plan *current-plan*)
          (revision (or (getf state :desired-revision) (getf journal :desired-revision)))
-         (snapshot nil) (samples nil) (sequence nil) (problem nil))
+         (snapshot nil) (samples nil) (sequence nil) (problem nil) (packages nil))
     (sb-thread:with-mutex (*metrics-lock*)
       (setf snapshot *metrics-snapshot* sequence *metrics-sequence* problem *metrics-error*
             journal (or (getf state :journal) *deployment-journal*)
+            packages *package-observation*
             samples (when history (metrics-history))))
     (let ((runtime (or (and snapshot (gethash "runtime" snapshot)) (make-hash-table :test 'equal))))
       (json-object "version" +version+ "sequence" sequence "epoch" *metrics-epoch* "time" (metric-time)
@@ -154,6 +155,7 @@
                                                                               "deferred" (if (getf (action-details action) :deferred) :true :false)))))
                    "blockers" (json-array (when plan (plan-blockers plan)))
                    "configuration" (dashboard-configuration machine runtime journal)
+                   "updates" (updates-data machine journal packages)
                    "activity" snapshot "history" samples "metricsError" problem
                    "statistics" (statistics-json)
                    "interval" *metrics-interval* "capacity" *metrics-capacity* "retention" (* *metrics-interval* *metrics-capacity*)

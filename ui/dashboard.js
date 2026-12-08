@@ -32,7 +32,7 @@ function serviceState(service) {
 function badge(status) {return `<span class="status-pill ${status.tone}">${escape(status.label)}</span>`;}
 function currentPage(){return location.hash.slice(1).split('/')[0] || 'overview';}
 function navigate(){
-  const requested=currentPage(), page=['overview','applications','machine','changes','logs'].includes(requested)?requested:'overview';
+  const requested=currentPage(), page=['overview','applications','machine','updates','changes','logs'].includes(requested)?requested:'overview';
   document.querySelectorAll('.page').forEach(section=>{section.hidden=section.id!==`page-${page}`;});
   document.querySelectorAll('[data-page]').forEach(link=>{if(link.dataset.page===page) link.setAttribute('aria-current','page'); else link.removeAttribute('aria-current');});
   text('page-title',page[0].toUpperCase()+page.slice(1));
@@ -92,6 +92,38 @@ function renderRuntime(config){
   const stats=state.statistics || {};
   if($('controller-statistics')) $('controller-statistics').innerHTML=detail('Observations',stats.observations ?? '—')+detail('Collection errors',stats['observation-errors'] ?? '—')+detail('HTTP requests',stats['http-requests'] ?? '—')+detail('Reconciliations',stats.reconciliations ?? '—')+detail('Failed reconciliations',stats['reconciliation-errors'] ?? '—')+detail('Last apply cycle',stats['last-reconciliation-seconds']==null?'Not observed':`${number(stats['last-reconciliation-seconds'],2)} seconds`);
 }
+
+let upgradeRowsKey='';
+function updateDate(value){return value==null?'Not recorded':new Date(value*1000).toLocaleString(undefined,{timeZone:state.configuration?.maintenance.timezone || 'UTC',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});}
+function renderUpgradeRows(){
+  const cache=state?.updates?.cache,filter=$('package-filter').value.toLowerCase();
+  const candidates=cache?.upgrades?.filter(item=>item.name.toLowerCase().includes(filter));
+  $('package-upgrades').innerHTML=candidates?.length?candidates.map(item=>`<tr><td><strong>${escape(item.name)}</strong></td><td><code>${escape(item.installed || 'Not installed')}</code></td><td><code>${escape(item.candidate)}</code></td><td>${item.name.split(':')[0]==='hearth'?'<span class="tag">Administrator SSH upgrade</span>':item.security?'<span class="tag">Security archive</span>':escape(item.origin || 'APT cache')}</td></tr>`).join(''):`<tr><td colspan="4" class="empty">${cache?.upgrades?filter?'No package names match.':'No upgrades in this cached normal-upgrade simulation.':'Waiting for a package-cache observation.'}</td></tr>`;
+}
+function renderUpdates(){
+  const updates=state.updates;if(!updates)return;
+  const cache=updates.cache,known=Array.isArray(cache?.upgrades),count=known?cache.upgrades.length:null;
+  text('upgrade-count',count ?? '—');text('package-cache-time',cache?.observedAt?`Cache view read ${updateDate(cache.observedAt)}`:'Reading existing APT indexes');
+  text('last-package-check',updateDate(updates.lastCheck));
+  text('next-package-check',updates.nextCheck==null?'No window declared':updates.nextCheck<=state.time?'Eligible now':updateDate(updates.nextCheck));
+  text('update-timezone',state.configuration?.maintenance.timezone || 'No maintenance policy observed');
+  text('reboot-state',updates.rebootPending?'Pending':'Not requested');
+  text('reboot-window',updates.rebootPending?`Eligible ${updateDate(updates.nextRebootWindow)}`:'No pending reboot recorded');
+  text('updates-state',cache?.error?'Cache check needs attention':!known?'Reading the local cache':count?`${count} cached upgrade${count===1?'':'s'} waiting`:'No cached upgrades');
+  $('updates-state').className=`status-pill ${cache?.error?'error':!known?'neutral':count?'warning':''}`;
+  $('package-error').hidden=!cache?.error;text('package-error',cache?.error || '');
+  const adminUpgrade=cache?.upgrades?.some(item=>item.name.split(':')[0]==='hearth');
+  text('package-notice','This is a read-only view of cached package indexes. Opening it does not refresh repositories or install anything. Scheduled checks run in your maintenance window, at most once per 24 hours.'+(adminUpgrade?' Upgrade the Hearth package from an administrator SSH session, then run hearth bootstrap.':''));
+  text('package-holds',known?`${cache.held?.length?`Held packages: ${cache.held.join(', ')}.`:'No package holds recorded.'} ${cache.deferredCount?`${cache.deferredCount} packages kept back by a normal upgrade${cache.keptBack?.length?`: ${cache.keptBack.join(', ')}`:''}.`:''} Candidates reflect existing indexes, not a new repository refresh.`:'No successful cache observation yet.');
+  const key=JSON.stringify(cache?.upgrades);
+  if(key!==upgradeRowsKey){upgradeRowsKey=key;renderUpgradeRows();}
+  const operation=updates.operation;
+  $('package-operation').innerHTML=detail('Installed Debian',cache?.release || 'Reading…')+detail('Target Debian',state.configuration?.release)+detail('Installed packages',cache?.installedCount ?? 'Not observed')+detail('Last index refresh',updateDate(updates.lastIndexRefresh))+detail('Last upgrade run',updateDate(updates.lastUpgrade))+detail('Recorded command',operation?.command || 'Not recorded')+detail('Recorded status',operation?.status || 'Not recorded')+detail('Started',updateDate(operation?.started))+detail('Finished',updateDate(operation?.finished))+(operation?.error?detail('Error',operation.error):'')+(updates.rebootPackages?.length?detail('Reboot markers',updates.rebootPackages.join(', ')):'');
+  const transaction=cache?.lastTransaction;
+  $('package-history').className='package-history';
+  $('package-history').innerHTML=transaction?`<dl class="detail-list">${detail('Started',transaction.started)}${detail('Finished',transaction.finished)}</dl><details><summary>Package changes</summary>${['upgrade','install','remove','purge'].filter(kind=>transaction[kind]).map(kind=>`<p><strong>${escape(kind[0].toUpperCase()+kind.slice(1))}</strong><br><code>${escape(transaction[kind])}</code></p>`).join('') || '<p>No package changes listed.</p>'}</details>`:'<p class="empty">No completed transaction in the current APT history log.</p>';
+}
+$('package-filter').addEventListener('input',renderUpgradeRows);
 
 function renderChanges(){
   const phase=phaseNames[state.phase] || state.phase.replaceAll('-',' '), changes=state.changes || [];
@@ -164,7 +196,7 @@ function receive(event){
     text('machine-caption',`${next.os} · ${next.hostname} · ${next.mode==='managed'?'A dedicated home for your applications':'Read-only planning preview'}`);
     const declaration=JSON.stringify(config && {...config,maintenance:{start:config.maintenance.start,end:config.maintenance.end,timezone:config.maintenance.timezone},services:config.services.map(({runtime,release,...service})=>service)});
     if(declaration!==declarationKey){declarationKey=declaration;renderDeclarations(config);}
-    renderRuntime(config);renderChanges();renderActivity();navigate();
+    renderRuntime(config);renderUpdates();renderChanges();renderActivity();navigate();
     const notices=[];
     if(next.mode==='preview') notices.push('Planning preview. Graphs show this computer’s actual activity; declared applications are not observed or deployed here.');
     if(next.metricsError) notices.push(`Observation interrupted: ${next.metricsError}. Last good measurements remain visible.`);

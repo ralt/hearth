@@ -9,6 +9,7 @@
 (defvar *metrics-stop* (sb-thread:make-waitqueue :name "hearth telemetry stop"))
 (defvar *metrics-running* nil)
 (defvar *metrics-thread* nil)
+(defvar *package-observation-thread* nil "Background cached-package observer, separate from the resource sampler.")
 (defvar *metrics-history* (make-array 720 :initial-element nil)
   "Bounded ring of JSON-ready metric samples. Inspect via Swank; METRIC-HISTORY-SNAPSHOT returns a locked, oldest-first vector.")
 (defvar *metrics-position* 0)
@@ -230,13 +231,15 @@
   (setf *metrics-running* t *metrics-history* (make-array *metrics-capacity* :initial-element nil)
         *metrics-position* 0 *metrics-count* 0 *metrics-snapshot* nil *metrics-error* nil)
   (incf *metrics-epoch*)
-  (setf *metrics-thread* (sb-thread:make-thread #'metrics-loop :name "hearth machine observations")))
+  (setf *metrics-thread* (sb-thread:make-thread #'metrics-loop :name "hearth machine observations")
+        *package-observation-thread* (sb-thread:make-thread #'package-observation-loop :name "hearth cached package observations")))
 
 (defun stop-metrics ()
   (sb-thread:with-mutex (*metrics-lock*)
     (setf *metrics-running* nil)
     (sb-thread:condition-broadcast *metrics-stop*) (sb-thread:condition-broadcast *metrics-changed*))
-  (when *metrics-thread*
-    (sb-thread:join-thread *metrics-thread* :timeout 5 :default nil)
-    (when (sb-thread:thread-alive-p *metrics-thread*) (sb-thread:terminate-thread *metrics-thread*))
-    (setf *metrics-thread* nil)))
+  (dolist (thread (list *metrics-thread* *package-observation-thread*))
+    (when thread
+      (sb-thread:join-thread thread :timeout 10 :default nil)
+      (when (sb-thread:thread-alive-p thread) (sb-thread:terminate-thread thread))))
+  (setf *metrics-thread* nil *package-observation-thread* nil))

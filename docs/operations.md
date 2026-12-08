@@ -279,7 +279,7 @@ The operations HTTP listener is loopback-only. Open a tunnel:
 ssh -N -L 127.0.0.1:7474:127.0.0.1:7474 root@server
 ```
 
-Visit `http://127.0.0.1:7474`. The operations interface has five read-only views:
+Visit `http://127.0.0.1:7474`. The operations interface has six read-only views:
 
 - **Overview:** live CPU, memory, network and disk I/O graphs, load, uptime,
   filesystem space, service state, and the busiest processes.
@@ -290,6 +290,8 @@ Visit `http://127.0.0.1:7474`. The operations interface has five read-only views
   maintenance, network openings, SSH protection, administrators and ACME contact.
 - **Changes:** desired and last applied commits, the current plan, blockers,
   deployment failures, and the latest commits from the VM's own repository.
+- **Updates:** cached upgrade candidates and versions, holds, last successful
+  check, next eligible check, the latest APT operation/transaction, and pending reboot.
 - **Logs:** read the latest journal entries or download them.
 
 Observations are collected every five seconds, independently of browser tabs.
@@ -376,6 +378,7 @@ hearth:*metric-counters*        ; raw /proc counters before calculating deltas
 hearth:*process-counters*       ; cumulative CPU ticks keyed by PID/start time
 hearth:*deployment-journal*    ; latest observed persistent apply journal
 hearth:*statistics*            ; controller-lifetime counts and apply-cycle duration
+hearth:*package-observation*   ; cached APT simulation, holds and last transaction
 hearth:*request-statistics*    ; per-route counts, errors, in-flight work and duration
 (hearth:metric-history-snapshot) ; oldest-first copy of the bounded history
 (hearth:statistics-snapshot)     ; locked copy of the statistics table
@@ -392,6 +395,32 @@ are guarded by the collector/statistics locks. Use the snapshot functions when
 you need a consistent copy. Counters describe this controller process and reset
 on process restart; Git and the apply journal retain deployment state. See
 [observability](observability.md) for units, aggregation, and collector details.
+
+## Package status and the next update
+
+![Package status and maintenance windows in the Updates page](images/updates.png)
+
+The Updates page reads local package indexes every minute in a separate Lisp
+observer. It never runs `apt update` or installs a package because you opened
+the page. Counts and candidates therefore mean **known to the current cache**,
+not a claim that every repository has just been contacted. The cache-observation
+time and last recorded index refresh are shown separately.
+
+Last successful check refers to Hearth's completed scheduled package check.
+The next eligible check respects both the configured maintenance window and
+the minimum 24 hours since that success. A check can be eligible now without
+being an exact wall-clock appointment; failures can still block upgrades.
+Package operations record start, finish, success/failure and an error in the
+apply journal. A failure does not replace the previous successful timestamps.
+The latest completed transaction from the current APT history log also covers
+administrator-run package changes; its dates use the server's local time.
+Repository refreshes fail if any source fails, so a partially refreshed cache
+does not acquire a misleading successful-refresh timestamp.
+
+Holds and normal-upgrade kept-back packages are shown separately. A Hearth
+package candidate is marked for an administrator SSH upgrade followed by
+bootstrap. Pending reboot means Hearth's release-upgrade record or the system's
+reboot marker requests one; it is not a prediction based on package names.
 
 The REPL has the process's full authority, including root. Loopback prevents
 direct remote connections but doesn't isolate it from other VM processes.

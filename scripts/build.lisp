@@ -18,7 +18,7 @@
                                "src/package.lisp" "src/model.lisp" "src/maintenance.lisp"
                                "src/plan.lisp" "src/debian.lisp" "src/git.lisp" "src/apply.lisp" "src/static.lisp"
                                "src/firewall.lisp" "src/protection.lisp" "src/git-access.lisp" "src/administrators.lisp" "src/receive.lisp" "src/routing.lisp"
-                               "src/statistics.lisp" "src/server.lisp" "src/metrics.lisp" "src/dashboard.lisp"
+                               "src/statistics.lisp" "src/server.lisp" "src/metrics.lisp" "src/updates.lisp" "src/dashboard.lisp"
                                "ui/index.html" "ui/dashboard.css" "ui/dashboard.js" "ui/hearth.svg"
                                "src/bootstrap-config.lisp" "src/manage.lisp" "src/main.lisp")
             collect (cons relative (uiop:read-file-string (merge-pathnames relative *hearth-root*)))))
