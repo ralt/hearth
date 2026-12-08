@@ -60,7 +60,7 @@
             (mapcar #'unit-argument
                     (cons (namestring (merge-pathnames (first (service-run service)) working))
                           (rest (service-run service)))))
-    (format stream "NoNewPrivileges=true~%PrivateTmp=true~%StandardOutput=journal~%StandardError=journal~%")
+    (format stream "CPUAccounting=true~%MemoryAccounting=true~%IOAccounting=true~%NoNewPrivileges=true~%PrivateTmp=true~%StandardOutput=journal~%StandardError=journal~%")
     (format stream "SyslogIdentifier=hearth-~A~%~%[Install]~%WantedBy=multi-user.target~%" (service-name service)))))
 
 (defun unit-directory (value)

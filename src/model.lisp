@@ -197,10 +197,11 @@
 
 (defun load-configuration (path)
   "Evaluate a trusted administrator's Lisp configuration; return its final form."
-  (let ((*package* (find-package :hearth-user)) (*read-eval* nil)
-        (*default-pathname-defaults* (uiop:pathname-directory-pathname (truename path)))
+  (let* ((resolved (truename path))
+        (*package* (find-package :hearth-user)) (*read-eval* nil)
+        (*default-pathname-defaults* (uiop:pathname-directory-pathname resolved))
         (result nil) (eof (gensym)))
-    (with-open-file (stream path)
+    (with-open-file (stream resolved)
       (loop for form = (read stream nil eof) until (eq form eof)
             do (setf result (eval form))))
     (validate-machine result)))

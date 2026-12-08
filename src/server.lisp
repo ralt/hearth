@@ -51,6 +51,7 @@
     (setf (hunchentoot:content-type*) "text/plain; charset=utf-8"
           (hunchentoot:header-out "Cache-Control") "no-store")
     (when (equal (hunchentoot:get-parameter "download") "1")
+      (count-statistic :log-exports)
       (setf (hunchentoot:header-out "Content-Disposition")
             (format nil "attachment; filename=hearth-~A.log" name)))
     (uiop:run-program (list "journalctl" "--unit" (if (service-run service) (application-unit-name name) "nginx.service")
@@ -63,54 +64,37 @@
                           (#\' "&#39;") (otherwise (string char))) stream))))
 
 (defun dashboard-handler ()
-  (setf (hunchentoot:content-type*) "text/html; charset=utf-8"
-        (hunchentoot:header-out "Cache-Control") "no-store"
-        (hunchentoot:header-out "Content-Security-Policy")
-        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
-  (with-output-to-string (stream)
-    (write-string "<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Operations · Hearth</title><style>body{font:17px/1.6 system-ui,sans-serif;max-width:1000px;margin:50px auto;padding:0 24px;color:#183c34;background:#fbfbf7}h1,h2{font-family:Georgia,serif;font-weight:400}h1{font-size:52px;margin:0}a{color:inherit;text-underline-offset:4px}nav{display:flex;gap:25px;margin:20px 0 35px}section{border-top:1px solid #dce1d7;padding:15px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;background:#eef1e8;padding:22px;border-radius:5px}li{margin:12px 0}small{color:#5e6f67;overflow-wrap:anywhere}</style><h1>hearth.</h1><p>Your machine, in view.</p><nav><a href='/'>Refresh</a><a href='/status'>Machine state</a><a href='/plan'>Change plan</a></nav>" stream)
-    (when *machine-name* (format stream "<p>~A’s place.</p>" (escape-html *machine-name*)))
-    (format stream "<section><h2>~A</h2><p>~D planned changes.</p><small>Generation ~A</small></section>"
-            (if *management-root* "Machine management" "Read-only planning preview")
-            (length (plan-actions *current-plan*)) (escape-html (plan-generation *current-plan*)))
-    (when *management-status*
-      (format stream "<section><h2>Latest operation</h2><p>~A</p><details><summary>Inspect operation data</summary><pre>~A</pre></details></section>"
-              (escape-html (string-downcase (symbol-name (getf *management-status* :phase :unknown))))
-              (escape-html *management-status*)))
-    (when *configuration*
-      (let ((policy (machine-firewall *configuration*)))
-        (write-string "<section><h2>Network policy</h2><p>Default deny · incoming, outgoing, and forwarded traffic.</p><ul>" stream)
-        (dolist (entry (list (cons "Incoming" (firewall-incoming policy)) (cons "Outgoing" (firewall-outgoing policy))))
-          (format stream "<li>~A: ~A</li>" (car entry)
-                  (if (cdr entry)
-                      (escape-html (format nil "~{~A~^, ~}" (loop for (protocol port) in (cdr entry)
-                                                              collect (format nil "~A ~D" protocol port)))) "no application ports allowed")))
-        (write-string "</ul><small>Desired policy from Git. Established connections, loopback, and essential network control traffic are preserved.</small></section>" stream))
-      (format stream "<section><h2>SSH protection</h2><p>Key-only authentication. Fail2ban blocks an address for ~D seconds after ~D failures in ~D seconds.</p></section>"
-              (ssh-protection-ban-time (machine-ssh-protection *configuration*))
-              (ssh-protection-max-retries (machine-ssh-protection *configuration*))
-              (ssh-protection-find-time (machine-ssh-protection *configuration*)))
-      (when (public-services *configuration*)
-        (write-string "<section><h2>Public websites</h2><ul>" stream)
-        (dolist (service (public-services *configuration*))
-          (let ((url (format nil "~A://~A/" (if (eq :automatic (service-tls service)) "https" "http") (service-hostname service))))
-            (format stream "<li>~A · <a href='~A'>~A</a></li>" (escape-html (service-name service)) url url)))
-        (write-string "</ul></section>" stream)))
-    (format stream "<section><h2>Machine load</h2><pre>~A</pre></section>"
-            (escape-html (uiop:read-file-string #P"/proc/loadavg")))
-    (write-string "<section><h2>Application logs</h2><ul>" stream)
-    (dolist (service (when *configuration* (machine-services *configuration*)))
-      (let ((name (service-name service)))
-        (format stream "<li>~A · <a href='/logs?service=~A'>Read logs</a> · <a href='/logs?service=~A&amp;download=1'>Download logs</a></li>"
-                (escape-html name) name name)))
-    (write-string "</ul><small>Latest 1,000 journal entries per service. Refresh to see new output.</small></section></html>" stream)))
+  (dashboard-asset "index.html" "text/html; charset=utf-8"))
 
 (defclass hearth-acceptor (hunchentoot:acceptor) ())
 
+(defmethod hunchentoot:acceptor-dispatch-request :around ((acceptor hearth-acceptor) request)
+  (let ((route (request-started (hunchentoot:script-name request)))
+        (started (get-internal-real-time)) (completed nil))
+    (unwind-protect
+         (prog1 (call-next-method) (setf completed t))
+      (request-finished route (if completed (hunchentoot:return-code*) 500)
+                        (/ (- (get-internal-real-time) started) (float internal-time-units-per-second))))))
+
 (defmethod hunchentoot:acceptor-dispatch-request ((acceptor hearth-acceptor) request)
   (declare (ignore acceptor))
+  ;; A tunnel uses a loopback Host. Reject DNS-rebinding origins rather than
+  ;; letting an arbitrary website turn localhost access into a metrics API.
+  (let ((host (hunchentoot:header-in* :host request)))
+    (unless (and host (or (member host '("localhost" "127.0.0.1" "[::1]") :test #'equalp)
+                         (some (lambda (prefix) (and (uiop:string-prefix-p prefix (string-downcase host))
+                                                    (plusp (length (subseq host (length prefix))))
+                                                    (every #'digit-char-p (subseq host (length prefix)))))
+                               '("localhost:" "127.0.0.1:" "[::1]:"))))
+      (setf (hunchentoot:return-code*) 403)
+      (return-from hunchentoot:acceptor-dispatch-request "Use the localhost SSH tunnel to access Hearth.")))
   (if (string= (hunchentoot:request-method request) "GET")
       (cond ((equal (hunchentoot:script-name request) "/") (dashboard-handler))
+            ((equal (hunchentoot:script-name request) "/assets/dashboard.css") (dashboard-asset "dashboard.css" "text/css; charset=utf-8"))
+            ((equal (hunchentoot:script-name request) "/assets/dashboard.js") (dashboard-asset "dashboard.js" "text/javascript; charset=utf-8"))
+            ((equal (hunchentoot:script-name request) "/assets/hearth.svg") (dashboard-asset "hearth.svg" "image/svg+xml"))
+            ((equal (hunchentoot:script-name request) "/api/overview") (overview-handler))
+            ((equal (hunchentoot:script-name request) "/events") (events-handler))
             ((equal (hunchentoot:script-name request) "/logs") (logs-handler))
             ((equal (hunchentoot:script-name request) "/health")
              (setf (hunchentoot:content-type*) "text/plain; charset=utf-8") "ok")
@@ -121,6 +105,7 @@
                    (hunchentoot:header-out "Allow") "GET") "Method not allowed")))
 
 (defun stop-server ()
+  (stop-metrics)
   (when *stop-management-hook* (funcall *stop-management-hook*))
   (when *http-server*
     (hunchentoot:stop *http-server*) (setf *http-server* nil))
@@ -138,6 +123,7 @@
         (setf *http-server* (make-instance 'hearth-acceptor :address "127.0.0.1" :port port
                                            :access-log-destination nil :message-log-destination *error-output*))
         (hunchentoot:start *http-server*)
+        (start-metrics)
         ;; Recent Swank uses the control connection for output. Older versions
         ;; expose a switch; disable the extra connection when that switch exists.
         (let ((switch (find-symbol "*USE-DEDICATED-OUTPUT-STREAM*" :swank)))

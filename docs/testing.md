@@ -123,6 +123,35 @@ listeners are probed again. The namespace and fixture services are removed.
 Logs are `build/vm/routing-driver.log` and `build/vm/security-driver.log`.
 Do not run VM suites concurrently; they intentionally change the same machine.
 
+## Operations and observability
+
+Core regressions also cover CPU/memory/network/disk counter arithmetic, counter
+resets, interface changes, JSON escaping, bounded history ordering, statistics,
+and relative configuration paths. The executable smoke suite reads the real
+event stream, verifies local assets and JSON, rejects mutation methods and
+foreign Host headers, and inspects the actual observation globals over Swank.
+
+On the managed VM with the current package installed:
+
+```sh
+make vm-observability
+```
+
+After the APT repository is published, `make vm-dashboard-upgrade` starts from
+the public 0.3.0 package, uses real `apt update` / `apt upgrade`, and verifies
+plain bootstrap, application continuity, preserved Git history and the new
+interface.
+
+This verifies growing live observations without restarting the application,
+then starts a bounded CPU workload and observes it in the process data. It
+pushes a valid configuration whose build intentionally fails and checks that
+the desired commit differs from the still-running active release, with the
+error counter increased. The original declaration is restored through Git and
+the temporary workload is stopped. Browser checks cover all five views at
+desktop/mobile sizes, real chart updates, configuration mapping, log reads,
+and stream reconnection. Screenshots in the operations guide come from this
+actual VM, not fabricated metric data.
+
 ## Evidence and cleanup
 
 Disks, dedicated test keys, known_hosts, serial output, before/after state, and

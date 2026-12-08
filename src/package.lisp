@@ -7,13 +7,15 @@
            :write-observation :render-units :render-service-unit
            :repository-head :initialize-repository :git-dispatch-command
            :apply-configuration :bootstrap :manage :notify :serve :stop-server :main
-           :*configuration* :*current-plan*))
+           :*configuration* :*current-plan* :*statistics* :*request-statistics*
+           :*metrics-history* :*metrics-snapshot* :*metric-counters* :*process-counters*
+           :*metrics-error* :*deployment-journal* :statistics-snapshot :metric-history-snapshot))
 
 (defpackage :hearth-user
   (:use :cl :hearth))
 
 (in-package :hearth)
 
-(defparameter +version+ "0.3.0")
+(defparameter +version+ "0.4.0")
 (defvar *configuration* nil)
 (defvar *current-plan* nil)

@@ -91,12 +91,18 @@
 
 (defun reconciliation-loop ()
   (loop while *management-running* do
-    (handler-case (reconcile-repository)
-      (error (condition)
-        (setf *management-status* (list :phase :failed
-                                       :desired-revision (getf *management-status* :desired-revision)
-                                       :error (princ-to-string condition)))
-        (format *error-output* "~&Reconciliation failed: ~A~%" condition)))
+    (let ((started (get-internal-real-time)))
+      (count-statistic :reconciliations)
+      (unwind-protect
+           (handler-case (reconcile-repository)
+             (error (condition)
+               (count-statistic :reconciliation-errors)
+               (setf *management-status* (list :phase :failed
+                                              :desired-revision (getf *management-status* :desired-revision)
+                                              :error (princ-to-string condition)))
+               (format *error-output* "~&Reconciliation failed: ~A~%" condition)))
+        (set-statistic :last-reconciliation-seconds (/ (- (get-internal-real-time) started)
+                                                      (float internal-time-units-per-second)))))
     (sb-thread:with-mutex (*reconciliation-lock*)
       (unless *reconciliation-pending*
         (sb-thread:condition-wait *reconciliation-waiters* *reconciliation-lock*

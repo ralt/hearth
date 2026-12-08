@@ -95,6 +95,12 @@ ssh -N -L 127.0.0.1:7474:127.0.0.1:7474 root@YOUR-SERVER
 Visit `http://127.0.0.1:7474`. The [operations guide](docs/operations.md) covers
 logs, maintenance, release upgrades, and live inspection.
 
+The dashboard shows live resource graphs, process and service observations,
+deployment progress, and a read-only map of `hearth.lisp`. Its data stays on
+the VM, with no hosted monitoring account or browser polling loop.
+
+[![Maple's operations interface with live resource graphs](docs/images/operations.png)](docs/operations.md)
+
 ## Upgrade an existing VM
 
 Run from an administrator SSH session:
@@ -139,6 +145,9 @@ make preview
 The executable is `build/hearth`. Swank is included and binds exclusively to
 loopback for access through an explicit SSH tunnel. The controller's build and
 reconciliation functions remain inspectable and editable in the running image.
+The dashboard reads inspectable globals such as `hearth:*metrics-snapshot*`,
+`hearth:*metrics-history*`, and `hearth:*statistics*`; see the
+[observability guide](docs/observability.md) for counters, units, and Swank examples.
 
 - [Development guide](docs/development.md)
 - [Architecture and decisions](docs/architecture.md)
@@ -147,8 +156,7 @@ reconciliation functions remain inspectable and editable in the running image.
 
 ## Next
 
-Secret injection, supported database migrations, richer resource/process views,
-bounded tracing, and more failure
+Secret injection, supported database migrations, bounded tracing, and more failure
 and recovery testing. The marketing site describes the intended experience;
 its illustrated dashboard is labeled as a product concept.
 

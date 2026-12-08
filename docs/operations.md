@@ -279,16 +279,36 @@ The operations HTTP listener is loopback-only. Open a tunnel:
 ssh -N -L 127.0.0.1:7474:127.0.0.1:7474 root@server
 ```
 
-Visit `http://127.0.0.1:7474`. The first view shows the machine's name, latest
-operation, change count, load, and links to application logs. It refreshes when
-you request it; there is no browser polling loop. `/status` and `/plan` expose
-inspectable S-expression data; `/health` reports listener availability, not
-application/deployment success.
+Visit `http://127.0.0.1:7474`. The operations interface has five read-only views:
 
-![Maple’s operations page after a Git deployment, showing zero planned changes and application log downloads](images/operations.png)
+- **Overview:** live CPU, memory, network and disk I/O graphs, load, uptime,
+  filesystem space, service state, and the busiest processes.
+- **Applications:** each service's declared user, source directory, packages,
+  build/run commands, persistent data, hostname, HTTPS and Nginx locations,
+  alongside its observed systemd state, PID, CPU, memory, and actual directory.
+- **Machine:** a readable map of the evaluated `hearth.lisp`: machine settings,
+  maintenance, network openings, SSH protection, administrators and ACME contact.
+- **Changes:** desired and last applied commits, the current plan, blockers,
+  deployment failures, and the latest commits from the VM's own repository.
+- **Logs:** read the latest journal entries or download them.
 
-This screenshot comes from the running test VM after its Debian 12 to 13 upgrade
-and an SSH Git deployment. The operations interface is still an early prototype.
+Observations are collected every five seconds, independently of browser tabs.
+One server-sent event stream pushes updates; there is no browser polling loop.
+Hearth keeps up to 720 samples (roughly an hour) in memory. Restarting the
+collector starts new history rather than inventing older measurements. Declared
+policy is labeled separately from observed state; a failed deployment retains
+the previous active commit and application's observed state.
+
+`/api/overview` returns a JSON snapshot for read-only inspection. The older
+`/status` and `/plan` S-expression endpoints remain available for tooling;
+they are not the interface's navigation. `/health` reports listener
+availability, not deployment success. Requests with a non-loopback Host are
+rejected. All listeners remain localhost-only.
+
+![Maple’s live operations view, with resource graphs, service state and process observations](images/operations.png)
+
+This screenshot comes from the running disposable VM after its Debian 12 to 13
+upgrade. Its measurements are real; the interface does not generate demo data.
 
 Read `/logs?service=example`, or download
 `/logs?service=example&download=1`. Exports contain the latest 1,000 journal
@@ -347,6 +367,31 @@ client. Inspect `hearth:*configuration*` and `hearth:*current-plan*`, trace a
 reconciliation function, or redefine an HTTP handler while the image runs.
 The same image executes Git-triggered reconciliation, so live changes can be
 observed in the actual controller.
+
+The interface reads the same global observations you can inspect through Swank:
+
+```lisp
+hearth:*metrics-snapshot*       ; latest sample, processes, disks and systemd state
+hearth:*metric-counters*        ; raw /proc counters before calculating deltas
+hearth:*process-counters*       ; cumulative CPU ticks keyed by PID/start time
+hearth:*deployment-journal*    ; latest observed persistent apply journal
+hearth:*statistics*            ; controller-lifetime counts and apply-cycle duration
+hearth:*request-statistics*    ; per-route counts, errors, in-flight work and duration
+(hearth:metric-history-snapshot) ; oldest-first copy of the bounded history
+(hearth:statistics-snapshot)     ; locked copy of the statistics table
+
+(gethash :observations hearth:*statistics*)
+(gethash :reconciliation-errors hearth:*statistics*)
+(gethash "sample" hearth:*metrics-snapshot*)
+(gethash "/events" hearth:*request-statistics*)
+(trace hearth::metric-sample hearth::reconcile-repository)
+```
+
+Globals carry docstrings, remain in the image during live redefinition, and
+are guarded by the collector/statistics locks. Use the snapshot functions when
+you need a consistent copy. Counters describe this controller process and reset
+on process restart; Git and the apply journal retain deployment state. See
+[observability](observability.md) for units, aggregation, and collector details.
 
 The REPL has the process's full authority, including root. Loopback prevents
 direct remote connections but doesn't isolate it from other VM processes.

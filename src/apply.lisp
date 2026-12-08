@@ -15,7 +15,8 @@ Compared with the running VM's inventory to conservatively trigger a rebuild whe
       (uiop:run-program arguments :directory directory :output *standard-output*
                                   :error-output *error-output* :ignore-error-status t)
     (declare (ignore output error))
-    (when (and check (not (zerop code))) (error "Command failed (~D): ~S" code arguments))
+    (when (and check (not (zerop code)))
+      (error "Command exited with status ~D: ~{~A~^ ~}" code arguments))
     code))
 
 (defun state-path (relative) (merge-pathnames relative *apply-root*))
