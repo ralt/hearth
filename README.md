@@ -2,11 +2,12 @@
 
 **Pet, not cattle.**
 
-Hearth is a home for your applications on your own Debian server. The aim is
+Hearth is a self-hosted PaaS for your own Debian server. The aim is
 simple: push your changes with Git, keep the whole machine in view, and let
 maintenance happen at hours that suit you.
 
-Applications run directly on Debian and use its shared libraries. Hearth is
+Hearth deliberately rejects containers. Applications run directly on Debian
+and use its shared libraries. Hearth is
 being built to carry improvements to that foundation through to the software
 you run, including the rebuilds and restarts that make an update take effect.
 
@@ -35,7 +36,7 @@ dashboard illustration as a product concept.
 - [Operating the prototype](docs/operations.md)
 - [Architecture and decisions](docs/architecture.md)
 - [Disposable VM regression](docs/testing.md)
-- [Marketing website](https://ralt.github.io/hearth/)
+- [Marketing website](https://margaine.com/hearth/)
 
 ## Look around
 
