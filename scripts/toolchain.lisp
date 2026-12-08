@@ -42,6 +42,11 @@
 
 (defun ensure-dependencies (&key force update)
   (sb-posix:setenv "XDG_CACHE_HOME" (namestring (merge-pathnames ".cache/" *root*)) 1)
+  ;; ASDF may have initialized its cache while loading SB-POSIX above. Refresh
+  ;; it after selecting the project-local cache, including direct script calls.
+  (asdf:initialize-output-translations
+   (list :output-translations (list t (list (merge-pathnames ".cache/common-lisp/" *root*) :implementation))
+         :ignore-inherited-configuration))
   (let* ((stamp (merge-pathnames ".qlot/hearth-lock.txt" *root*))
          (setup (merge-pathnames ".qlot/setup.lisp" *root*))
          (before (lock-fingerprint)))

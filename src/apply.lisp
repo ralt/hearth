@@ -1,6 +1,7 @@
 (in-package :hearth)
 
 (defvar *embedded-controller-files* nil)
+(defvar *controller-package-fingerprint* nil)
 (defvar *apply-state* nil)
 (defvar *apply-root* nil)
 
@@ -47,7 +48,11 @@
   (let ((observed (observe-debian)))
     (when (probe-file (state-path "identity.sexp"))
       (setf (getf observed :name) (getf (read-observation (state-path "identity.sexp")) :name)))
-    (setf (getf observed :services)
+    (setf (getf observed :ssh-ports) (ssh-listening-ports)
+          (getf observed :ssh-protection) (ssh-protection-observation)
+          (getf observed :firewall) (firewall-observation)
+          (getf observed :routing) (routing-observation)
+          (getf observed :services)
           (loop for prior in (getf *apply-state* :services)
                 for copy = (copy-tree prior)
                 do (setf (getf copy :running) (system-active-p (application-unit-name (getf copy :name))))
@@ -213,8 +218,6 @@
 
 (defun apply-services (machine observed source revision)
   (dolist (service (machine-services machine))
-    (when (service-hostname service)
-      (error "Public HTTP routing is not implemented yet; omit :hostname for the native-service prototype."))
     (let* ((input (build-input service observed revision (machine-release machine)))
            (prior (find (service-name service) (getf *apply-state* :services)
                          :key (lambda (x) (getf x :name)) :test #'equal)))
@@ -225,7 +228,12 @@
                             (cons (list :name (service-name service) :build-input input
                                          :configuration (service-data service) :release (namestring release))
                                   (remove (service-name service) (getf *apply-state* :services)
-                                          :key (lambda (x) (getf x :name)) :test #'equal)))))))
+                                          :key (lambda (x) (getf x :name)) :test #'equal)))))
+      (let ((record (find (service-name service) (getf *apply-state* :services)
+                          :key (lambda (x) (getf x :name)) :test #'equal)))
+        (unless (equal (getf record :configuration) (service-data service))
+          (setf (getf record :configuration) (service-data service))
+          (save-apply-state :services (getf *apply-state* :services))))))
   (dolist (prior (copy-list (getf *apply-state* :services)))
     (unless (find (getf prior :name) (machine-services machine) :key #'service-name :test #'equal)
       (host-command (list "systemctl" "disable" "--now" (application-unit-name (getf prior :name))))
@@ -242,9 +250,6 @@ The caller must deliberately choose this entry point; planning never calls it."
                             (read-observation (state-path "state.sexp")) nil))
          (machine (load-configuration configuration))
          (revision (source-revision source)))
-    (dolist (service (machine-services machine))
-      (when (service-hostname service)
-        (error "Public HTTP routing is not implemented yet; omit :hostname for the native-service prototype.")))
     ;; POSIX advisory locking releases automatically on crash or reboot.
     (with-open-file (lock (state-path "apply.lock") :direction :output :if-exists :append :if-does-not-exist :create)
       (sb-posix:lockf (sb-sys:fd-stream-fd lock) sb-posix:f-tlock 0)
@@ -260,6 +265,13 @@ The caller must deliberately choose this entry point; planning never calls it."
                       (missing (set-difference (required-packages machine) (mapcar #'first (getf observed :packages)) :test #'equal))
                       (controller-rebuilt-now nil))
                  (when (plan-blockers plan) (error "Blocked: ~{~A~^; ~}" (plan-blockers plan)))
+                 (check-firewall-management-access (machine-firewall machine))
+                 ;; Tighten policy even when unrelated package work must wait
+                 ;; for off-hours. Bootstrap installs nftables before handing
+                 ;; management to this loop.
+                 (when (and (find "nftables" (getf observed :packages) :key #'first :test #'equal)
+                            (firewall-needed-p (machine-firewall machine) (firewall-observation)))
+                   (apply-firewall (machine-firewall machine)))
                  (when (and (or upgrading missing) (not open))
                    (save-apply-state :phase :waiting-for-maintenance)
                    (return-from apply-configuration :deferred))
@@ -273,14 +285,22 @@ The caller must deliberately choose this entry point; planning never calls it."
                    (save-apply-state :last-package-check (get-universal-time)))
                  (when missing
                    (apt-command "update") (apply #'apt-command "install" missing))
+                 (when (firewall-needed-p (machine-firewall machine) (firewall-observation))
+                   (apply-firewall (machine-firewall machine)))
+                 (when (ssh-protection-needed-p (machine-ssh-protection machine) (ssh-protection-observation))
+                   (apply-ssh-protection (machine-ssh-protection machine)))
                  (let ((after (managed-observation)))
                    (when (and (not upgrading)
-                              (not (equal (getf after :packages) (getf observed :packages))))
+                              (not (equal *controller-package-fingerprint*
+                                          (digest-data (getf after :packages)))))
                      (rebuild-controller)
                      (setf controller-rebuilt-now t))
                    (setf observed after))
                  (save-apply-state :phase :applying-services :desired-revision revision)
                  (apply-services machine observed source revision)
+                 (when (routing-needed-p machine (routing-observation))
+                   (save-apply-state :phase :configuring-routing)
+                   (apply-routing machine))
                  (save-apply-state :phase :ready :active-revision revision :last-error nil
                                    :generation (plan-generation (make-plan machine (managed-observation) :revision revision)))
                  (let* ((boot (string-trim '(#\Newline) (uiop:read-file-string #P"/proc/sys/kernel/random/boot_id")))

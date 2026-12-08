@@ -91,6 +91,10 @@ dependencies and a small adapter for the existing saved image. Repogen creates
 the signed static APT tree published alongside the marketing site on GitHub
 Pages. Private signing material stays outside tracked/public files.
 
-Public routing, certificates, application secrets, service/data migrations,
-richer process/resource views, and bounded tracing need concrete supported
-behavior before they can be advertised as working.
+Nginx/Certbot handle public routing and certificate renewal as native Debian
+packages. Git describes explicit incoming/outgoing nftables rules; SSH uses
+keys and Fail2ban. The controller checks persistent configuration and observed
+runtime state, then repairs drift. See [security](security.md) for boundaries.
+
+Application secrets, service/data migrations, richer process/resource views,
+and bounded tracing remain unfinished.

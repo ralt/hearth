@@ -51,7 +51,7 @@
 (defun render-service-unit (service &key (release-root #P"/var/lib/hearth/current/"))
   "Render a proposed unit. Never installs or starts it."
   (with-output-to-string (stream)
-    (format stream "[Unit]~%Description=Hearth application ~A~%After=network.target~%~%" (service-name service))
+    (format stream "[Unit]~%Description=Hearth application ~A~%After=network.target hearth-firewall.service~%Requires=hearth-firewall.service~%~%" (service-name service))
     (format stream "[Service]~%Type=simple~%User=~A~%WorkingDirectory=~A~%"
             (service-user service) (unit-directory (namestring (uiop:ensure-directory-pathname release-root))))
     (format stream "ExecStart=~{~A~^ ~}~%Restart=on-failure~%RestartSec=3~%"

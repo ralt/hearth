@@ -26,7 +26,8 @@ running HTTP handler. Test repositories and processes are removed afterward.
 
 Host requirements: `qemu-system-x86_64`, `qemu-img`, `cloud-localds`, OpenSSH,
 and SBCL. The project already manages its Lisp dependencies through Qlot.
-Allow roughly 2 GiB of VM memory and several GiB of disk. Software-emulated
+Allow roughly 2 GiB of VM memory and several GiB of disk. The helper uses KVM
+when `/dev/kvm` is accessible and otherwise uses software emulation. Emulated
 builds and a distribution upgrade can take substantial time.
 
 ```sh
@@ -63,6 +64,36 @@ the application.
 
 Tools live under `tools/`; use them interactively with
 `(ql:quickload "hearth/tools")` in the project's Lisp environment.
+
+## Routing and security
+
+After the managed VM suite, run these sequentially:
+
+```sh
+make vm-routing ARGS=--background
+# Wait for routing-driver.log to finish before the next suite.
+make vm-security ARGS=--background
+```
+
+The routing suite runs checksum-pinned Pebble 2.10.3 as a native test-only ACME
+server in the VM. Actual HTTP-01 validation stays enabled; neither Certbot nor
+the HTTPS client disables certificate verification. Test trust is limited to
+the fixture clients through `REQUESTS_CA_BUNDLE` and `curl --cacert`, not the
+machine's system trust store. The suite checks redirects, certificate issuance
+and renewal, Nginx's served certificate after renewal, rollback after failed
+issuance, drift repair, and route retirement. Its test CA and SSH drop-in are
+removed from active use afterward; the original machine configuration is
+restored through Git.
+
+The security suite creates a separate network namespace with live TCP listeners
+on both sides of a veth link. It checks IPv4 and IPv6 incoming/outgoing denial,
+explicit Git openings, closing the same ports again, and key-only SSH. Real
+failed SSH logins from the namespace trigger a Fail2ban ban. A firewall drift
+repair must preserve that separate ban table. After a real VM reboot, live
+listeners are probed again. The namespace and fixture services are removed.
+
+Logs are `build/vm/routing-driver.log` and `build/vm/security-driver.log`.
+Do not run VM suites concurrently; they intentionally change the same machine.
 
 ## Evidence and cleanup
 

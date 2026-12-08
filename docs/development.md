@@ -69,6 +69,8 @@ validated before planning.
 - `make smoke`: a saved binary in a temporary directory, real Git push/clone through the Lisp dispatcher, HTTP behavior, loopback listeners, and a real Swank session that redefines an HTTP handler.
 - `make vm-test`: a real Debian VM and the native application/controller rebuild and reboot path.
 - `make vm-managed`: named bootstrap, a real root-SSH Git push, log export, and zero-change recovery after a controller restart.
+- `make vm-routing`: native Nginx/Certbot, real local ACME issuance, renewal, rollback, and route retirement.
+- `make vm-security`: real IPv4/IPv6 packet filtering in both directions, explicit openings, automatic SSH bans, and protected reboot.
 
 Tools live in `hearth/tools` and can be loaded and used from a REPL. Thin
 `scripts/*.lisp` entry points make them available from Make. VM disks and test

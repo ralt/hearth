@@ -2,7 +2,7 @@ SBCL ?= sbcl
 .DEFAULT_GOAL := build
 export XDG_CACHE_HOME := $(CURDIR)/.cache
 
-.PHONY: deps build test check smoke preview plan vm-up vm-down vm-ssh vm-test vm-managed package repository
+.PHONY: deps build test check smoke preview plan vm-up vm-down vm-ssh vm-test vm-managed vm-apt vm-routing vm-security vm-bootstrap package repository
 deps:
 	$(SBCL) --script scripts/deps.lisp install
 build:
@@ -29,6 +29,12 @@ vm-managed:
 	$(SBCL) --script scripts/vm-managed.lisp $(ARGS)
 vm-apt:
 	$(SBCL) --script scripts/vm-apt.lisp $(ARGS)
+vm-routing:
+	$(SBCL) --script scripts/vm-routing.lisp $(ARGS)
+vm-security:
+	$(SBCL) --script scripts/vm-security.lisp $(ARGS)
+vm-bootstrap:
+	$(SBCL) --script scripts/vm-bootstrap.lisp
 package: build
 	$(SBCL) --script scripts/package.lisp
 repository:

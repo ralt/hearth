@@ -11,7 +11,40 @@
   (%maintenance :start start :end end :timezone timezone))
 
 (defstruct (service (:constructor %service))
-  name user packages build run port hostname state-directory)
+  name user packages build run port hostname (tls :automatic) state-directory)
+
+(defstruct (firewall (:constructor %firewall)) incoming outgoing)
+
+(defun firewall-rules-p (rules)
+  (and (listp rules)
+       (every (lambda (rule) (and (listp rule) (= 2 (length rule))
+                                 (member (first rule) '(:tcp :udp))
+                                 (typep (second rule) '(integer 1 65535)))) rules)))
+
+(defun firewall (&key incoming outgoing)
+  "Default deny in both directions. Each opening is a (protocol port) pair."
+  (unless (and (firewall-rules-p incoming) (firewall-rules-p outgoing))
+    (error "Firewall openings must be lists of (:tcp PORT) or (:udp PORT)."))
+  (%firewall :incoming (remove-duplicates (copy-tree incoming) :test #'equal)
+             :outgoing (remove-duplicates (copy-tree outgoing) :test #'equal)))
+
+(defun firewall-data (firewall)
+  (flet ((ordered (rules)
+           (sort (copy-tree rules) (lambda (a b) (if (eq (first a) (first b)) (< (second a) (second b))
+                                                    (string< (symbol-name (first a)) (symbol-name (first b))))))))
+    (list :incoming (ordered (firewall-incoming firewall)) :outgoing (ordered (firewall-outgoing firewall)))))
+
+(defstruct (ssh-protection (:constructor %ssh-protection)) max-retries find-time ban-time)
+
+(defun ssh-protection (&key (max-retries 5) (find-time 600) (ban-time 3600))
+  (unless (and (typep max-retries '(integer 1 100))
+               (typep find-time '(integer 1 31536000)) (typep ban-time '(integer 1 31536000)))
+    (error "SSH protection requires positive integer retry counts and durations in seconds."))
+  (%ssh-protection :max-retries max-retries :find-time find-time :ban-time ban-time))
+
+(defun ssh-protection-data (policy)
+  (list :max-retries (ssh-protection-max-retries policy) :find-time (ssh-protection-find-time policy)
+        :ban-time (ssh-protection-ban-time policy)))
 
 (defun simple-name-p (value)
   (and (stringp value) (plusp (length value))
@@ -30,30 +63,50 @@
 (defun single-line-p (value)
   (and (stringp value) (notany (lambda (c) (find c '(#\Newline #\Return #\Null))) value)))
 
-(defun service (name &key user packages build run port hostname state-directory)
+(defun domain-name-p (value)
+  (and (stringp value) (<= 3 (length value) 253)
+       (let ((labels (uiop:split-string value :separator '(#\.))))
+         (and (> (length labels) 1)
+              (some (lambda (c) (find c "abcdefghijklmnopqrstuvwxyz")) (car (last labels)))
+              (every (lambda (label)
+                       (and (<= 1 (length label) 63)
+                            (every (lambda (c) (find c "abcdefghijklmnopqrstuvwxyz0123456789-")) label)
+                            (not (char= #\- (char label 0)))
+                            (not (char= #\- (char label (1- (length label))))))) labels)))))
+
+(defun service (name &key user packages build run port hostname (tls :automatic) state-directory)
   (unless (simple-name-p name) (error "Invalid service name: ~S" name))
   (unless (simple-name-p (or user name)) (error "Invalid service user: ~S" user))
   (unless (every #'package-name-p packages) (error "Invalid package list for ~A." name))
   (unless (every #'command-p build) (error "Build must be a list of argument arrays."))
   (unless (command-p run) (error "Service ~A requires a run argument array." name))
   (when (and port (not (typep port '(integer 1 65535)))) (error "Invalid port: ~S" port))
-  (when (and hostname (not (single-line-p hostname))) (error "Invalid hostname."))
+  (when (and hostname (not (domain-name-p hostname)))
+    (error "Use a lowercase DNS hostname without wildcards, a port, or a scheme."))
+  (unless (member tls '(:automatic :off)) (error "TLS must be :automatic or :off."))
+  (when (and hostname (not port)) (error "A public hostname requires a loopback HTTP port."))
   (when state-directory
     (unless (and (single-line-p state-directory)
                  (uiop:absolute-pathname-p state-directory)
                  (not (member :up (pathname-directory state-directory))))
       (error "State directory must be an absolute path without parent traversal.")))
   (%service :name name :user (or user name) :packages packages :build build
-            :run run :port port :hostname hostname :state-directory state-directory))
+            :run run :port port :hostname hostname :tls tls :state-directory state-directory))
 
 (defstruct (machine (:constructor %machine))
-  name release packages services maintenance administrators)
+  name release packages services maintenance administrators acme-email firewall ssh-protection
+  (acme-directory "https://acme-v02.api.letsencrypt.org/directory"))
 
 (defun machine (&key name (release "trixie") packages services
-                     (maintenance (maintenance)) administrators)
+                     (maintenance (maintenance)) administrators acme-email
+                     (firewall (firewall))
+                     (ssh-protection (ssh-protection))
+                     (acme-directory "https://acme-v02.api.letsencrypt.org/directory"))
   (validate-machine
    (%machine :name name :release release :packages packages :services services
-             :maintenance maintenance :administrators administrators)))
+             :maintenance maintenance :administrators administrators :acme-email acme-email :firewall firewall
+             :ssh-protection ssh-protection
+             :acme-directory acme-directory)))
 
 (defun validate-machine (machine)
   (unless (typep machine 'machine) (error "Configuration must return a MACHINE."))
@@ -61,14 +114,41 @@
   (unless (member (machine-release machine) '("bookworm" "trixie") :test #'equal)
     (error "This prototype recognizes Debian bookworm and trixie."))
   (unless (typep (machine-maintenance machine) 'maintenance) (error "Invalid maintenance policy."))
+  (unless (typep (machine-ssh-protection machine) 'ssh-protection) (error "Invalid SSH protection policy."))
+  (unless (and (typep (machine-firewall machine) 'firewall)
+               (firewall-rules-p (firewall-incoming (machine-firewall machine)))
+               (firewall-rules-p (firewall-outgoing (machine-firewall machine))))
+    (error "Invalid firewall policy."))
   (unless (every #'package-name-p (machine-packages machine)) (error "Invalid system packages."))
-  (let ((names (make-hash-table :test 'equal)) (ports (make-hash-table)))
+  (unless (and (single-line-p (machine-acme-directory machine))
+               (uiop:string-prefix-p "https://" (machine-acme-directory machine))
+               (> (length (machine-acme-directory machine)) 8)
+               (notany (lambda (c) (find c '(#\Space #\Tab))) (machine-acme-directory machine)))
+    (error "The ACME directory must be an HTTPS URL."))
+  (when (some (lambda (service) (and (service-hostname service) (eq :automatic (service-tls service))))
+              (machine-services machine))
+    (let ((email (machine-acme-email machine)))
+      (unless (and (single-line-p email) (position #\@ email)
+                   (notany (lambda (c) (find c '(#\Space #\Tab))) email))
+        (error "Automatic HTTPS requires the machine's :acme-email contact address."))))
+  (let ((names (make-hash-table :test 'equal)) (ports (make-hash-table))
+        (hosts (make-hash-table :test 'equal))
+        (public (some #'service-hostname (machine-services machine))))
     (dolist (service (machine-services machine))
       (unless (typep service 'service) (error "Invalid service: ~S" service))
       (when (gethash (service-name service) names)
         (error "Duplicate service: ~A" (service-name service)))
       (setf (gethash (service-name service) names) t)
+      (when (service-hostname service)
+        (dolist (port (if (eq :automatic (service-tls service)) '(80 443) '(80)))
+          (unless (member (list :tcp port) (firewall-incoming (machine-firewall machine)) :test #'equal)
+            (error "Public routing requires an explicit incoming (:tcp ~D) firewall opening." port)))
+        (when (gethash (service-hostname service) hosts)
+          (error "Services claim the same hostname: ~A" (service-hostname service)))
+        (setf (gethash (service-hostname service) hosts) t))
       (when (service-port service)
+        (when (and public (member (service-port service) '(80 443)))
+          (error "Public routing reserves ports 80 and 443; give applications their own loopback ports."))
         (when (gethash (service-port service) ports)
           (error "Services claim the same port: ~A" (service-port service)))
         (setf (gethash (service-port service) ports) t))))
@@ -93,8 +173,13 @@
   (list :name (service-name service) :user (service-user service)
         :packages (sort (copy-list (service-packages service)) #'string<)
         :build (service-build service) :run (service-run service)
-        :port (service-port service) :hostname (service-hostname service)
+        :port (service-port service) :hostname (service-hostname service) :tls (service-tls service)
         :state-directory (service-state-directory service)))
+
+(defun process-data (configuration)
+  "Routing changes do not change a native application's build or systemd unit."
+  (loop for (key value) on configuration by #'cddr
+        unless (member key '(:hostname :tls)) append (list key value)))
 
 (defun machine-data (machine)
   (let ((window (machine-maintenance machine)))
@@ -104,7 +189,10 @@
                             (sort (copy-list (machine-services machine)) #'string< :key #'service-name))
           :maintenance (list :start (maintenance-start window) :end (maintenance-end window)
                              :timezone (maintenance-timezone window))
-          :administrators (sort (copy-list (machine-administrators machine)) #'string<))))
+          :administrators (sort (copy-list (machine-administrators machine)) #'string<)
+          :acme-email (machine-acme-email machine) :acme-directory (machine-acme-directory machine)
+          :firewall (firewall-data (machine-firewall machine))
+          :ssh-protection (ssh-protection-data (machine-ssh-protection machine)))))
 
 (defun validate-machine-name (name)
   (unless (and (stringp name) (<= 1 (length name) 63)

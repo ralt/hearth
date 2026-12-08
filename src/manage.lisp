@@ -92,7 +92,9 @@
   (loop while *management-running* do
     (handler-case (reconcile-repository)
       (error (condition)
-        (setf *management-status* (list :phase :failed :error (princ-to-string condition)))
+        (setf *management-status* (list :phase :failed
+                                       :desired-revision (getf *management-status* :desired-revision)
+                                       :error (princ-to-string condition)))
         (format *error-output* "~&Reconciliation failed: ~A~%" condition)))
     (sb-thread:with-mutex (*reconciliation-lock*)
       (unless *reconciliation-pending*
@@ -139,6 +141,23 @@
     (error (condition) (stop-management) (stop-server) (error condition)))
   *http-server*)
 
+(defun initial-machine-configuration (name release ports)
+  (format nil "(in-package :hearth-user)~%~%;; Every opening is explicit. Remove or add rules here, then push.~%(machine :name ~S :release ~S~% :firewall (firewall :incoming '(~{(:tcp ~D)~^ ~})~%                     :outgoing '((:udp 53) (:tcp 53) (:tcp 80) (:tcp 443) (:udp 123))))~%"
+          name release ports))
+
+(defun bootstrap-repository (root repository name release)
+  (unless (handler-case (repository-head repository) (uiop:subprocess-error () nil))
+    (let ((checkout (merge-pathnames "initial-configuration/" root)))
+      (ensure-directories-exist checkout)
+      (host-command (list "git" "init" "-b" "main" (namestring checkout)))
+      (write-text-file (merge-pathnames "hearth.lisp" checkout)
+                       (initial-machine-configuration name release (ssh-listening-ports)))
+      (host-command '("git" "add" "hearth.lisp") :directory checkout)
+      (host-command '("git" "-c" "user.name=Hearth" "-c" "user.email=hearth@localhost"
+                       "commit" "-m" "Give this pet a name and explicit network policy") :directory checkout)
+      (host-command (list "git" "push" (namestring repository) "HEAD:main") :directory checkout)))
+  (load-configuration (merge-pathnames "hearth.lisp" (checkout-revision root repository (repository-head repository)))))
+
 (defun bootstrap (&key name (state-root #P"/var/lib/hearth/"))
   "Install Hearth on a dedicated Debian VM. Existing root SSH access is retained."
   (unless (zerop (sb-posix:geteuid)) (error "Bootstrapping a machine requires root."))
@@ -154,8 +173,14 @@
     ;; These Debian packages supply both bootstrap tools and the source/runtime
     ;; needed to rebuild this single executable after an OS upgrade.
     (apt-command "update")
-    (apply #'apt-command "install" '("git" "curl" "ca-certificates" "sbcl" "build-essential" "libssl-dev"))
+    (apply #'apt-command "install" '("git" "curl" "ca-certificates" "sbcl" "build-essential" "libssl-dev"
+                                     "nftables" "fail2ban" "python3-systemd" "openssh-server"))
     (unless (probe-file (merge-pathnames "HEAD" repository)) (initialize-repository repository))
+    (let* ((*apply-root* root)
+           (machine (bootstrap-repository root repository name (os-release-value "VERSION_CODENAME"))))
+      (check-firewall-management-access (machine-firewall machine))
+      (apply-firewall (machine-firewall machine))
+      (apply-ssh-protection (machine-ssh-protection machine)))
     (let* ((current (truename sb-ext:*runtime-pathname*))
            (target (if (equal (namestring current) "/usr/bin/hearth") #P"/usr/bin/hearth"
                        #P"/usr/local/bin/hearth")))
@@ -169,10 +194,11 @@
                      (format nil "#!/bin/sh~%exec ~A notify --state-root ~A~%"
                              (shell-word (namestring (controller-location root))) (shell-word (namestring root))) :mode #o755)
     (write-text-file #P"/etc/systemd/system/hearth.service"
-                     (format nil "[Unit]~%Description=Hearth machine caretaker~%After=network-online.target~%Wants=network-online.target~%~%[Service]~%Type=simple~%ExecStart=~A manage --state-root ~A~%Restart=on-failure~%RestartSec=5~%KillMode=control-group~%TimeoutStopSec=180~%~%[Install]~%WantedBy=multi-user.target~%"
+                     (format nil "[Unit]~%Description=Hearth machine caretaker~%After=network-online.target hearth-firewall.service~%Wants=network-online.target~%Requires=hearth-firewall.service~%~%[Service]~%Type=simple~%ExecStart=~A manage --state-root ~A~%Restart=on-failure~%RestartSec=5~%KillMode=control-group~%TimeoutStopSec=180~%~%[Install]~%WantedBy=multi-user.target~%"
                              (unit-argument (namestring (controller-location root))) (unit-argument (namestring root))))
     (host-command '("systemctl" "daemon-reload"))
-    (host-command '("systemctl" "enable" "--now" "hearth.service"))
+    (host-command '("systemctl" "enable" "hearth.service"))
+    (host-command '("systemctl" "restart" "hearth.service"))
     (format t "~&~A has a home with Hearth.~%Push a main branch with hearth.lisp to root@YOUR-SERVER:~A~%"
             name repository)
     :ready))

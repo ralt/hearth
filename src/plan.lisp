@@ -6,13 +6,16 @@
 (defun required-packages (machine)
   (sort (remove-duplicates
          (append (copy-list (machine-packages machine))
+                 '("nftables" "fail2ban" "python3-systemd" "openssh-server")
+                 (when (some #'service-hostname (machine-services machine)) '("nginx"))
+                 (when (tls-services machine) '("certbot" "openssl"))
                  (loop for service in (machine-services machine)
                        append (copy-list (service-packages service)))) :test #'equal) #'string<))
 
 (defun build-input (service observed revision release)
   ;; Initially conservative: every package version participates. Narrowing this
   ;; requires a graph that includes headers, build tools and embedded dependencies.
-  (digest-data (list :service (service-data service) :revision revision :release release
+  (digest-data (list :service (process-data (service-data service)) :revision revision :release release
                      :packages (sort (copy-tree (getf observed :packages)) #'string< :key #'first))))
 
 (defun make-plan (machine observed &key (revision "working-tree") (now (local-time:now)))
@@ -29,8 +32,16 @@
                                         (sort (copy-tree (getf observed :packages)) #'string< :key #'first)))))
     (labels ((add (kind target &rest details)
                (push (make-action :kind kind :target target :details details) actions)))
+      (when (and (getf observed :ssh-ports)
+                 (not (some (lambda (port) (member (list :tcp port) (firewall-incoming (machine-firewall machine)) :test #'equal))
+                            (getf observed :ssh-ports))))
+        (push "The firewall would close administrator SSH access. Declare an incoming SSH TCP port." blockers))
       (when (and (machine-name machine) (not (equal (machine-name machine) (getf observed :name))))
         (add :name-machine (machine-name machine) :hostname (string-downcase (machine-name machine))))
+      (when (firewall-needed-p (machine-firewall machine) (getf observed :firewall))
+        (add :configure-firewall "network" :policy (firewall-data (machine-firewall machine))))
+      (when (ssh-protection-needed-p (machine-ssh-protection machine) (getf observed :ssh-protection))
+        (add :protect-ssh "ssh" :policy (ssh-protection-data (machine-ssh-protection machine))))
       (when release-change
         (unless (and (equal current "bookworm") (equal target "trixie"))
           (push (format nil "Unsupported release transition: ~A to ~A." current target) blockers))
@@ -47,12 +58,15 @@
             (add :build name :commands (service-build service) :input input
                  :after-packages t :requires-replan (or release-change (not (null missing)))))
           (when (or release-change missing (not (equal input (getf prior :build-input)))
-                    (not (equal (service-data service) (getf prior :configuration))))
+                    (not (equal (process-data (service-data service)) (process-data (getf prior :configuration)))))
             (add :activate name :configuration (service-data service)))
           (unless (getf prior :running) (add :ensure-running name))))
       (dolist (prior (getf observed :services))
         (unless (find (getf prior :name) (machine-services machine) :key #'service-name :test #'equal)
           (add :retire (getf prior :name) :preserve-data t)))
+      (when (routing-needed-p machine (getf observed :routing))
+        (add :configure-routing "web" :hosts (mapcar #'service-hostname (public-services machine))
+             :https (mapcar #'service-hostname (tls-services machine))))
       (when (getf observed :reboot-required)
         (add :reboot "system" :deferred (not open)
              :next-window (local-time:format-timestring nil (next-maintenance (machine-maintenance machine) now)))))

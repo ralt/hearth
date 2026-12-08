@@ -39,14 +39,17 @@
     (let ((pid (parse-integer (uiop:read-file-string (vm-path "qemu.pid")) :junk-allowed t)))
       (when (probe-file (format nil "/proc/~D/cmdline" pid)) (error "Test VM is already running as ~D" pid))
       (delete-file (vm-path "qemu.pid"))))
-  (command (list "qemu-system-x86_64" "-name" "hearth-upgrade-test" "-accel" "tcg,thread=multi"
-                  "-cpu" "max" "-smp" "2" "-m" "2048" "-display" "none"
+  (let ((kvm (ignore-errors (zerop (sb-posix:access "/dev/kvm" (logior sb-posix:r-ok sb-posix:w-ok))))))
+   (command (list "qemu-system-x86_64" "-name" "hearth-upgrade-test" "-accel" (if kvm "kvm" "tcg,thread=multi")
+                  "-cpu" (if kvm "host" "max") "-smp" "2" "-m" "2048" "-display" "none"
                   "-serial" (format nil "file:~A" (vm-path "serial.log")) "-monitor" "none"
                   "-drive" (format nil "file=~A,format=qcow2,if=virtio" (vm-path "test.qcow2"))
                   "-drive" (format nil "file=~A,format=raw,if=virtio" (vm-path "seed.img"))
                   "-nic" "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:22224-:22"
-                  "-pidfile" (vm-path "qemu.pid") "-daemonize"))
-  (format t "~&VM started. Use make vm-ssh ARGS='cat /etc/os-release'.~%"))
+                  "-pidfile" (vm-path "qemu.pid") "-daemonize")))
+  (assert-that (loop repeat 120 when (ignore-errors (guest "true")) return t do (sleep 1))
+               "VM started but SSH did not become ready")
+  (format t "~&VM started; SSH is ready. Use make vm-ssh ARGS='cat /etc/os-release'.~%"))
 (defun vm-down ()
   (when (probe-file (vm-path "qemu.pid"))
     (let* ((pid (parse-integer (uiop:read-file-string (vm-path "qemu.pid")) :junk-allowed t))
@@ -73,13 +76,15 @@
 (defun vm-wait-ready (&optional revision)
   (loop repeat 180 for status = (handler-case (guest "curl -fsS http://127.0.0.1:7474/status") (error () "")) do
     (let ((flat (format nil "~{~A~^ ~}" (cl-ppcre:split "\\s+" status))))
-      (when (search ":PHASE :FAILED" flat) (error "Reconciliation failed: ~A" status))
+      (when (and (search ":PHASE :FAILED" flat) (or (not revision) (search revision flat)))
+        (error "Reconciliation failed: ~A" status))
       (when (and (search ":PHASE :READY" flat) (or (not revision) (search revision flat)))
         (return-from vm-wait-ready status)))
     (sleep 2))
   (error "Controller did not converge"))
 
-(fiveam:in-suite hearth-tests::hearth)
+(fiveam:def-suite vm-integration)
+(fiveam:in-suite vm-integration)
 (fiveam:test managed-vm
   (assert-that (search "VERSION_CODENAME=trixie" (guest "cat /etc/os-release")) "Run the Debian upgrade regression first")
   (format t "~&Building the locked controller on the upgraded VM.~%") (finish-output)
@@ -91,16 +96,21 @@
     (guest "/usr/local/bin/hearth bootstrap --name Maple >> /opt/hearth/build/bootstrap.log 2>&1")
     (fiveam:is (equal pid (guest "systemctl show hearth-example.service --property=MainPID --value"))))
   (fiveam:is (equal (format nil "maple~%") (guest "hostname")))
-  (guest "git -C /opt/hearth/examples/native-app push /var/lib/hearth/repository.git HEAD:main")
   (fiveam:is (not (null (search ":MACHINE-NAME \"Maple\"" (vm-wait-ready)))))
   (with-temporary-directory (directory "hearth-ssh-push")
     (let* ((checkout (merge-pathnames "maple/" directory))
            (ssh-command (format nil "~{~A~^ ~}" (mapcar #'hearth::shell-word (butlast (ssh-arguments)))))
            (prefix (list "env" (concatenate 'string "GIT_SSH_COMMAND=" ssh-command) "git")))
       (command (append prefix (list "clone" "root@127.0.0.1:/var/lib/hearth/repository.git" checkout)))
+      (dolist (file '("main.c" "Makefile"))
+        (uiop:copy-file (project (concatenate 'string "examples/native-app/" file)) (merge-pathnames file checkout)))
+      (text-file (merge-pathnames "hearth.lisp" checkout)
+                  (cl-ppcre:regex-replace ":release \"bookworm\""
+                                         (uiop:read-file-string (project "examples/native-app/hearth.lisp"))
+                                         ":release \"trixie\""))
       (with-open-file (stream (merge-pathnames "main.c" checkout) :direction :output :if-exists :append)
         (format stream "~%/* Delivered through the administrator's SSH connection. */~%"))
-      (command (list "git" "-C" checkout "add" "main.c"))
+      (command (list "git" "-C" checkout "add" "main.c" "Makefile" "hearth.lisp"))
       (command (list "git" "-C" checkout "-c" "user.name=Hearth" "-c" "user.email=test@example.invalid"
                       "commit" "-m" "Give Maple something new to run"))
       (let ((revision (string-trim '(#\Newline) (command (list "git" "-C" checkout "rev-parse" "HEAD")))))

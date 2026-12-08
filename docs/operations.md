@@ -17,6 +17,10 @@ Debian tools needed for future builds, creates the local bare repository, and
 enables the persistent `hearth.service`. Repeating it preserves application
 services and existing root SSH access. The name appears in the operations view.
 
+Bootstrap commits an initial `hearth.lisp` with explicit network openings and
+enables default-deny incoming/outgoing firewall policy, key-only SSH, and
+Fail2ban. See [network and SSH protection](security.md) before changing openings.
+
 The repository is `/var/lib/hearth/repository.git`. It uses ordinary root
 OpenSSH access, so the administrator's existing public keys also authorize Git:
 
@@ -29,7 +33,7 @@ identity. Automated root-key rotation from the configuration isn't implemented.
 
 ## Deploy the whole machine
 
-Put an application and `hearth.lisp` on the repository's main branch and push.
+Add an application and edit the existing `hearth.lisp` on the repository's main branch, then push.
 The post-receive hook sends a notification to a root-only local Unix socket.
 The running controller snapshots the exact commit into a Git worktree, plans
 changes, and reconciles the machine. Git acceptance and deployment success are
@@ -43,14 +47,53 @@ An optional `:name` in the configuration changes the machine name and hostname;
 omitting it preserves the bootstrap name. Service commands are argument arrays.
 The prototype supports native build/run commands, package requirements, service
 accounts, persistent directories, and a loopback HTTP root for health checks.
-Public routing (`:hostname`) is rejected before host changes. Secret injection,
-database migration recipes, custom health paths, firewall management, and TLS
-provisioning remain unfinished.
+Secret injection, database migration recipes, and custom health paths remain
+unfinished.
 
 Builds run as the service user. Finished release directories become root-owned
 before activation. A failed health check restores the prior unit and attempts
 to restart its release. Removing a service stops and disables it, preserving
 its data and release directories.
+
+## Give an application a public address
+
+Point the domain's A/AAAA records at the VM. Set its loopback HTTP port and
+hostname, declare the incoming firewall openings, and supply an ACME contact:
+
+```lisp
+(machine
+ :acme-email "admin@example.com"
+ :firewall (firewall :incoming '((:tcp 22) (:tcp 80) (:tcp 443))
+                     :outgoing '((:udp 53) (:tcp 53) (:tcp 80) (:tcp 443) (:udp 123)))
+ :services (list (service "website" :run '("./bin/website")
+                                  :port 8080 :hostname "app.example.com")))
+```
+
+The application must listen on `127.0.0.1:8080`. Debian's Nginx receives public
+HTTP/HTTPS and proxies to it, including WebSocket upgrades. Unrecognized hostnames
+are rejected. Debian's Certbot obtains a certificate using HTTP-01 and renews it
+through `certbot.timer`; successful renewals validate and reload Nginx. HTTP
+redirects to HTTPS while challenge URLs remain available. Port 80 must stay
+reachable for renewal. Creating a route never opens the firewall implicitly.
+
+Automatic TLS is the default when `:hostname` is present. Use `:tls :off` to
+explicitly request plain HTTP. For staging or a private ACME authority, set the
+machine's `:acme-directory` HTTPS URL. The default is Let's Encrypt production.
+Declaring automatic HTTPS agrees to that authority's subscriber terms.
+
+A domain without its certificate serves challenge files and returns 503 for
+application requests. Invalid proxy configuration or failed certificate issuance
+restores the previous complete Nginx fragment. Certificate failures have a
+one-hour retry delay for the same domain/contact/authority to avoid hammering
+the CA; changing that request can retry immediately. The operations view reports
+the failure separately from Git acceptance.
+
+Hearth manages `/etc/nginx/conf.d/hearth.conf` and disables Debian's stock
+default-site symlink. Other Nginx fragments remain in place and must not conflict
+with the declared ports or domains. Removing a route stops serving it and
+archives its renewal configuration under `/var/lib/hearth/retired-certificates/`.
+Certificates and private keys remain on disk. Re-adding a domain restores its
+renewal configuration.
 
 ## Inspect the machine
 

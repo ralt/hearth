@@ -15,9 +15,9 @@ maintenance hours. You keep the server and root access.
 shared libraries. Hearth carries changes to that foundation through to your
 applications, rebuilding and restarting what needs it.
 
-> **Development preview.** Start on a dedicated, disposable VM. Public website
-> routing, TLS, application secrets, and managed database migrations are still
-> being built. Everyone allowed to change the machine's repository is trusted
+> **Development preview.** Start on a dedicated, disposable VM. Application
+> secrets and managed database migrations are still being built.
+> Everyone allowed to change the machine's repository is trusted
 > to administer it.
 
 [![Hearth's website: Make yourself at home.](.github/assets/website.png)](https://margaine.com/hearth/)
@@ -26,6 +26,8 @@ applications, rebuilding and restarting what needs it.
 
 - **Your whole VM, in Git.** Keep application code and the machine it needs in the same picture.
 - **Push to deploy.** Build native applications, activate systemd services, and check their health.
+- **An address of its own.** Route domains to native services, obtain HTTPS certificates, and renew them with Debian's tools.
+- **Closed until you open it.** Default-deny incoming and outgoing traffic, explicit Git-managed port rules, key-only SSH, and Fail2ban login protection.
 - **Shared foundations.** Use Debian's libraries and package updates, with the rebuilds and restarts that make fixes take effect.
 - **Care that continues.** A supported Debian release change follows the same reconciliation path as the rest of the machine's configuration.
 - **Quiet hours.** Disruptive maintenance and reboots default to 04:00–05:00 in the configured timezone. A missed window waits for the next one.
@@ -51,8 +53,9 @@ sudo hearth bootstrap --name Maple
 ```
 
 Hearth sets the hostname, installs its management service, and hosts the
-machine's bare Git repository. Bootstrap keeps the existing root SSH access;
-Git uses the same administrator keys through OpenSSH.
+machine's bare Git repository. Its first commit declares explicit SSH and
+outgoing maintenance rules. SSH requires keys; Git uses the same administrator
+keys through OpenSSH.
 
 See the [installation page](https://margaine.com/hearth/install.html) for
 requirements, direct package downloads, source builds, and first deployment.
@@ -64,7 +67,7 @@ From your computer:
 ```sh
 git clone root@YOUR-SERVER:/var/lib/hearth/repository.git maple
 cd maple
-# Add your application and hearth.lisp configuration.
+# Add your application; edit the existing hearth.lisp configuration.
 git add .
 git commit -m "A first home for the application"
 git push origin main
@@ -76,6 +79,8 @@ from Git acceptance; startup and maintenance deadlines also trigger
 reconciliation, so a missed notification doesn't lose the work.
 
 The [configuration example](examples/hearth.lisp) describes a native service.
+Declare website ports in its firewall policy as well as the service's hostname.
+The [security guide](docs/security.md) explains incoming/outgoing rules and SSH protection.
 The [upgrade probe](examples/native-app/) is a small application that reports
 the headers it was compiled against and the shared libraries its process uses.
 
@@ -114,8 +119,8 @@ reconciliation functions remain inspectable and editable in the running image.
 
 ## Next
 
-Public routing and certificates, secret injection, supported database
-migrations, richer resource/process views, bounded tracing, and more failure
+Secret injection, supported database migrations, richer resource/process views,
+bounded tracing, and more failure
 and recovery testing. The marketing site describes the intended experience;
 its illustrated dashboard is labeled as a product concept.
 

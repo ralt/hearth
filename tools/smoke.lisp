@@ -27,14 +27,14 @@
   (command (list "curl" "--silent" "--show-error" "--max-time" "5" "--request" method
                   (format nil "http://127.0.0.1:~D~A" port path))))
 
-(fiveam:def-suite live-integration :in hearth-tests::hearth)
+(fiveam:def-suite live-integration)
 (fiveam:in-suite live-integration)
 (fiveam:test executable-and-live-workshop
   (with-temporary-directory (directory "hearth-smoke")
     (let* ((binary (project "build/hearth")) (source (merge-pathnames "source/" directory))
            (bare (merge-pathnames "vm.git/" directory)) (clone (merge-pathnames "clone/" directory))
            (http (free-port)) (swank (free-port)) (log (merge-pathnames "server.log" directory)))
-      (fiveam:is (equal "0.1.0" (string-trim '(#\Newline) (command (list binary "--version")))))
+      (fiveam:is (equal hearth::+version+ (string-trim '(#\Newline) (command (list binary "--version")))))
       (ensure-directories-exist source)
       (command (list binary "init-repo" bare))
       (command (list "git" "init" "-b" "main" source))
