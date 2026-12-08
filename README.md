@@ -7,12 +7,9 @@
 [![Check](https://github.com/ralt/hearth/actions/workflows/check.yml/badge.svg)](https://github.com/ralt/hearth/actions/workflows/check.yml)
 [![License: GPLv3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
 
-Hearth turns your own Debian VM into a place you can deploy to with Git. The
-Git repository lives on that same VM. Push directly to your server, and Hearth
-builds and applies the changes there.
-
-One repository describes the whole machine: applications, services, packages,
-and maintenance hours. You keep the server, its repository, and root access.
+Hearth turns your own Debian VM into a place you can deploy to with Git. One
+repository, hosted on the VM, describes the whole machine: applications,
+services, packages, and maintenance hours. You keep the server and root access.
 
 **No containers. By choice.** Applications run directly on Debian and use its
 shared libraries. Hearth carries changes to that foundation through to your
@@ -27,7 +24,7 @@ applications, rebuilding and restarting what needs it.
 
 ## Why Hearth?
 
-- **Your whole server, in Git.** The repository lives on your VM, alongside the applications it describes.
+- **Your whole server, in Git.** Give your applications and the place they run one clear, shared history.
 - **Push to deploy.** Ship a change with a push. Hearth takes care of getting it running.
 - **An address of its own.** Give each application a domain, with HTTPS looked after for you.
 - **Security is the baseline.** Hearth takes care of the everyday protection your server needs.
@@ -65,7 +62,7 @@ requirements, direct package downloads, source builds, and first deployment.
 
 ## Deploy
 
-Your Git remote is the VM itself. From your computer:
+From your computer:
 
 ```sh
 git clone root@YOUR-SERVER:/var/lib/hearth/repository.git maple
