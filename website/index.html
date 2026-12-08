@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#183c34">
+  <meta name="description" content="A home for your applications. Hearth is bringing simple deployment and thoughtful upkeep to your own Debian server.">
+  <meta property="og:title" content="Hearth · Make yourself at home.">
+  <meta property="og:description" content="Your server. Your applications. A little less tending, a lot more building.">
+  <title>Hearth · Make yourself at home.</title>
+  <link rel="icon" href="assets/hearth.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header shell">
+    <a class="brand" href="index.html" aria-label="Hearth home"><img src="assets/hearth.svg" alt="" width="34" height="38">hearth<span class="brand-period">.</span></a>
+    <nav aria-label="Main navigation"><a href="#idea">The idea</a><a href="#debian">Why Debian</a><a href="project.html">The project</a></nav>
+    <a class="nav-cta" href="project.html">Follow the build</a>
+  </header>
+  <main id="main">
+    <section class="hero shell" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow">PET, NOT CATTLE.</p>
+        <h1 id="hero-title">Make yourself<br>at <em>home.</em></h1>
+        <p class="hero-description">Push your code. Run your applications.<br>On a Debian server that stays yours.</p>
+        <p class="hero-context">We’re building Hearth to turn your own VM into a place you can deploy to with Git. It looks after the whole server, from your applications to the shared software underneath.</p>
+        <div class="hero-actions"><a class="button button-dark" href="#idea">Meet Hearth</a><span class="development-label">Taking shape, in the open</span></div>
+      </div>
+      <div class="hero-art">
+        <div class="art-label"><span>A PLACE OF YOUR OWN</span><span>EST. 2026</span></div>
+        <svg class="hearth-house" viewBox="0 0 540 500" role="img" aria-labelledby="house-title house-description">
+          <title id="house-title">A little home with a warm heart</title>
+          <desc id="house-description">An illustrated green house with a glowing hearth, surrounded by an orange sun, a plant, and gently rolling hills.</desc>
+          <defs>
+            <pattern id="grain" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".65" fill="#fff" opacity=".12"/></pattern>
+            <linearGradient id="warmth" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffcd75"/><stop offset="1" stop-color="#ed7344"/></linearGradient>
+          </defs>
+          <circle cx="298" cy="226" r="181" fill="#f28e58"/>
+          <circle cx="298" cy="226" r="145" fill="#f6a26b"/>
+          <circle cx="298" cy="226" r="109" fill="#f8b47d"/>
+          <path d="M0 398Q145 344 278 398T540 397V500H0Z" fill="#d4502d"/>
+          <path d="M0 451Q142 389 272 433T540 425V500H0Z" fill="#c54729"/>
+          <path d="M151 220L280 112L409 220V401H151Z" fill="#183c34"/>
+          <path d="M131 225L280 100L429 225" fill="none" stroke="#102e28" stroke-width="18" stroke-linejoin="round"/>
+          <path d="M348 152V95H377V176" fill="#102e28"/>
+          <path d="M361 72Q342 52 365 31M373 53Q389 35 375 15" fill="none" stroke="#f9c29a" stroke-width="5" stroke-linecap="round"/>
+          <path d="M182 257V236A27 27 0 0 1 236 236V257Z" fill="#b5c3a5"/>
+          <path d="M209 210V257M182 239H236" stroke="#183c34" stroke-width="5"/>
+          <path d="M325 257V236A27 27 0 0 1 379 236V257Z" fill="#b5c3a5"/>
+          <path d="M352 210V257M325 239H379" stroke="#183c34" stroke-width="5"/>
+          <path d="M237 401V320A43 43 0 0 1 323 320V401Z" fill="url(#warmth)"/>
+          <path d="M248 401V323A32 32 0 0 1 312 323V401" fill="#102e28"/>
+          <path d="M279 377C249 362 271 341 279 321C278 342 302 345 298 362C296 372 289 377 279 377Z" fill="#f7ad5b"/>
+          <path d="M278 376C266 366 278 358 283 349C281 361 293 363 286 373Z" fill="#ffe5a7"/>
+          <path d="M254 384H305" stroke="#e88a52" stroke-width="5" stroke-linecap="round"/>
+          <path d="M210 402H350" stroke="#102e28" stroke-width="10" stroke-linecap="round"/>
+          <path d="M258 411L237 452H329L305 411" fill="#e99c71"/>
+          <path d="M88 402V312" stroke="#234b3e" stroke-width="6"/>
+          <path d="M88 357C51 354 50 323 54 310C80 315 91 331 88 357ZM88 337C120 330 126 304 121 288C99 292 85 310 88 337Z" fill="#234b3e"/>
+          <path d="M65 382H111L104 418H72Z" fill="#edb48c"/>
+          <path d="M427 406V370M414 383H440M451 420V391M440 403H462" fill="none" stroke="#f1b188" stroke-width="4" stroke-linecap="round"/>
+          <path d="M40 143H69M54 129V157M455 267H475M465 257V277" stroke="#fbd0a9" stroke-width="3" stroke-linecap="round"/>
+          <path d="M0 0H540V500H0Z" fill="url(#grain)"/>
+        </svg>
+        <div class="art-note"><span class="small-ember" aria-hidden="true"><span class="ember-mark"></span></span> Good foundations. Room to grow.</div>
+      </div>
+    </section>
+
+    <div class="belief-strip"><div class="shell"><span>YOUR MACHINE</span><span class="strip-divider" aria-hidden="true">/</span><span>SHARED FOUNDATIONS</span><span class="strip-divider" aria-hidden="true">/</span><span>LASTING CARE</span></div></div>
+
+    <section class="intro-section shell" id="idea" aria-labelledby="idea-title">
+      <p class="eyebrow">A SMALLER DISTANCE BETWEEN IDEA AND LIVE</p>
+      <div class="intro-grid"><h2 id="idea-title">You bring the work.<br>Hearth tends<br> <em>the place.</em></h2>
+        <div class="intro-copy"><p class="large-copy">Start with your own Debian VM. Run Hearth. Give the whole machine a home in one Git repository.</p><p>Your website, its database, the jobs running in the background, and the software they need all belong in that picture. Push a change, and Hearth’s job is to build what needs building and bring the machine into line.</p><p>The aim is the ease of pushing to a managed platform, with the independence of a server you can still log into, inspect, and make your own.</p></div></div>
+    </section>
+
+    <section class="day-section" aria-labelledby="day-title">
+      <div class="shell day-grid">
+        <div class="day-copy"><p class="eyebrow">LESS BACKGROUND WORK. MORE PEACE OF MIND.</p><h2 id="day-title">A good day<br>with <em>Hearth.</em></h2><p>Deploy from your desk. See your applications and their logs in one view. Let disruptive maintenance wait for the quiet hours you choose. Here’s the experience we’re building.</p>
+          <div class="day-tabs" role="tablist" aria-label="Explore a day with Hearth" aria-orientation="vertical">
+            <button id="tab-ship" class="day-tab" type="button" role="tab" aria-selected="true" aria-controls="day-panel" data-scene="ship" tabindex="0"><span class="tab-icon" aria-hidden="true"><span class="ember-mark"></span></span><span>You ship something.<small>A Git push starts the build and deployment.</small></span></button>
+            <button id="tab-tend" class="day-tab" type="button" role="tab" aria-selected="false" aria-controls="day-panel" data-scene="tend" tabindex="-1"><span class="tab-icon" aria-hidden="true">◒</span><span>You look around.<small>Deployments, processes, and logs in one view.</small></span></button>
+            <button id="tab-rest" class="day-tab" type="button" role="tab" aria-selected="false" aria-controls="day-panel" data-scene="rest" tabindex="-1"><span class="tab-icon" aria-hidden="true">☾</span><span>You call it a night.<small>Updates and reboots get their own hours.</small></span></button>
+          </div>
+        </div>
+        <div class="concept-wrap"><p class="concept-caption">A GLIMPSE OF THE EXPERIENCE · PRODUCT CONCEPT</p>
+          <div class="concept-window" id="day-panel" role="tabpanel" aria-labelledby="tab-ship" tabindex="0">
+            <div class="concept-header"><span class="concept-brand">hearth.</span><span>Your little corner</span><span class="concept-menu" aria-hidden="true">•••</span></div>
+            <div class="concept-body" aria-live="polite" aria-atomic="true"><div class="scene-emblem" id="scene-emblem" aria-hidden="true"><span class="ember-mark"></span></div><p class="scene-kicker" id="scene-kicker">FROM PUSH TO RUNNING</p><h3 id="scene-title">Something new<br>is settling in.</h3><p id="scene-description">Push your changes. Hearth builds your application, starts it, and checks that it’s ready.</p><div class="scene-receipt"><div><span id="scene-row-one">Git push</span><strong id="scene-value-one">Received</strong></div><div><span id="scene-row-two">Application build</span><strong id="scene-value-two">In progress</strong></div><div><span id="scene-row-three">Before going live</span><strong id="scene-value-three">A health check</strong></div></div></div>
+            <div class="concept-footer"><span class="concept-ember" aria-hidden="true"><span class="ember-mark"></span></span><span id="scene-footer">A small change. A new beginning.</span></div>
+          </div><span class="concept-side-note">Everything has a place.</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="debian-section shell" id="debian" aria-labelledby="debian-title">
+      <div class="debian-heading"><p class="eyebrow">BUILT ON SOMETHING WORTH KEEPING</p><h2 id="debian-title">Good things<br> are built <em>together.</em></h2></div>
+      <div class="debian-content"><p class="large-copy">Debian’s shared libraries let applications benefit from a common foundation, maintained by a whole community.</p><p>Hearth applications run directly on Debian, sharing those libraries. A fix to that foundation can benefit every application that uses it. Hearth’s role is to carry the change through, rebuilding or restarting what needs it.</p><p>That care should continue from everyday security updates to a new Debian release. You shouldn’t have to rebuild a small operating system around each application just to keep it current.</p><div class="foundation-note"><span class="foundation-mark" aria-hidden="true">&</span><p>One server. Shared foundations.<br><strong>A common path for fixes and improvements.</strong></p></div></div>
+    </section>
+
+    <section class="values-section shell" aria-label="The things we care about">
+      <article><span class="value-drawing" aria-hidden="true">⌂</span><h3>A place of your own.</h3><p>Bring a VM from the provider you choose. Keep root access and the freedom to understand the machine your work depends on.</p></article>
+      <article><span class="value-drawing value-drawing-ember" aria-hidden="true"><span class="ember-mark"></span></span><h3>The whole story, in Git.</h3><p>Keep applications and server configuration together. Review a change, push it, and see what happened when it reached the machine.</p></article>
+      <article><span class="value-drawing" aria-hidden="true">◷</span><h3>Quiet hours mean quiet.</h3><p>Choose when disruptive upkeep belongs. Reboots default to 4 a.m. in your timezone. Missed the window? Wait for the next one.</p></article>
+    </section>
+
+    <section class="closing-section"><div class="shell closing-inner"><p class="eyebrow">A NEW PROJECT, WITH OLD ROOTS</p><h2>A little more yours.<br>A little more <em>at home.</em></h2><p>Hearth is taking shape. Come see what we’re building.</p><a class="button button-light" href="project.html">Explore the project</a><div class="closing-ember" aria-hidden="true"><span class="ember-mark"></span></div></div></section>
+  </main>
+  <footer class="site-footer shell"><a class="brand" href="index.html"><img src="assets/hearth.svg" alt="" width="28" height="32">hearth<span class="brand-period">.</span></a><p>Independent by design. Debian at heart.</p><a href="project.html">An early project. A lasting idea.</a></footer>
+</body>
+</html>

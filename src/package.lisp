@@ -1,0 +1,18 @@
+(defpackage :hearth
+  (:use :cl)
+  (:export :machine :service :maintenance :load-configuration :validate-machine
+           :make-plan :plan :plan-actions :plan-generation :plan-blockers
+           :action :action-kind :action-target :action-details
+           :maintenance-open-p :next-maintenance :observe-debian :read-observation
+           :write-observation :render-units :render-service-unit
+           :repository-head :initialize-repository :git-dispatch-command
+           :apply-configuration :serve :stop-server :main :*configuration* :*current-plan*))
+
+(defpackage :hearth-user
+  (:use :cl :hearth))
+
+(in-package :hearth)
+
+(defparameter +version+ "0.1.0")
+(defvar *configuration* nil)
+(defvar *current-plan* nil)

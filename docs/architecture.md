@@ -1,0 +1,91 @@
+# Architecture
+
+Hearth manages one dedicated Debian VM, independently of a central control
+plane. Its repository is hosted on that VM. OpenSSH and Git supply transport
+and storage; Debian supplies packages and shared libraries; systemd supervises
+application services.
+
+The core model is **configuration → observation → plan → apply → observation**.
+Notifications should wake this loop, with outstanding work derived from actual
+state. The apply CLI currently implements that operation on demand; a persistent
+Git-triggered management loop remains to be built.
+
+## Model before transport
+
+A machine contains a target Debian release, packages, services, maintenance
+policy, and administrator public keys. A service contains a user, build
+commands, runtime command, required packages, optional HTTP port/hostname, and
+persistent directory.
+
+A plan contains a generation fingerprint, ordered actions, and blockers.
+Actions distinguish package installation, release transition, build,
+activation, ensuring a service is running, service retirement, and reboot.
+The executor reobserves package state after APT changes before computing build
+inputs. A pre-upgrade fingerprint never certifies a post-upgrade build.
+
+Configuration is trusted Lisp code that produces inspectable data. Construction
+and planning have no host-mutation behavior. Observation files are data:
+read-time evaluation is disabled. Plan and HTTP representations are early
+interfaces and have not yet been declared stable public contracts.
+
+## Shared foundations
+
+Applications build on the host against Debian's headers and shared libraries.
+Their build inputs initially include the source commit, service definition,
+target release, and the **entire installed package/version inventory**. This
+deliberately rebuilds more than the ideal dependency graph. Narrower rebuilds
+need tracking of build tools, headers, runtime libraries, and embedded code.
+
+All managed applications are reconsidered after a distribution upgrade. The
+controller embeds its own source bundle and rebuilds using the new Debian
+runtime and Lisp dependencies. This matters because Lisp code saved into an
+image does not change just because its source package was upgraded by APT.
+
+Debian's base `sha256sum` supplies fingerprints. Native package names are
+normalized so `libssl-dev:amd64` satisfies an unqualified requirement on an
+amd64 host while foreign-architecture packages remain distinct.
+
+## Service lifetime and data
+
+Each application has a separate account, release directory, and systemd unit.
+The build runs as that account, then the finished release becomes root-owned.
+The application remains an ordinary native process. There are no containers or
+private system-library stores.
+
+Removing a service stops and disables it. It does not delete release artifacts
+or persistent state. Application activation can restore the prior systemd unit
+on a failed health check. That is not whole-OS rollback: package upgrades and
+database migrations have their own consequences.
+
+## Upgrades belong to reconciliation
+
+A Debian release change is desired state, not a separate operator product.
+Each supported release pair needs a recipe for archive changes, package
+transitions, controller/application rebuilding, and any supported service/data
+migrations. The first recipe covers Bookworm → Trixie with official archives.
+Unknown transitions fail explicitly rather than pretending a generic APT call
+can handle every future release.
+
+Maintenance policy uses local wall time backed by Debian tzdata. Reboot
+eligibility is checked at execution time. A window that has closed cannot grant
+permission to a late reboot. Journaling and observed state support retries;
+broader interruption and failure-injection coverage is still required.
+
+## Inspirations
+
+Guix's service composition suggests declarations that contribute packages,
+users, units, routes, and checks together. NixOS generations suggest keeping a
+useful history of applied configurations and build inputs. Hearth adopts those
+ideas while retaining Debian's mutable, shared package foundation. It does not
+claim Nix/Guix's isolated dependency closures or system rollback guarantees.
+
+Swank makes the controller itself an interactive workshop. OpenSSH supplies the
+explicit tunnel; public network access to the REPL is never configurable.
+
+## Next coherent slice
+
+Install the binary's persistent management service, connect Git receipt to a
+local notification channel, snapshot exact commits, and reconcile after startup
+and maintenance deadlines. Then add the operations view on the same inspected
+state. Public routing and service migrations need concrete supported behavior
+before they can be advertised as working.
