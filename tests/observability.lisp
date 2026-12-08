@@ -55,3 +55,45 @@
     (fiveam:is (= count (hash-table-count counters)))
     (let ((pids (map 'list (lambda (process) (gethash "pid" process)) top)))
       (fiveam:is (= (length pids) (length (remove-duplicates pids)))))))
+
+(fiveam:test cached-upgrades-and-history
+  (multiple-value-bind (packages kept deferred)
+      (hearth::parse-upgrade-simulation
+       (format nil "The following packages have been kept back:~%  kept-package~%The following packages will be upgraded:~%Inst libssl3t64 [3.5.0-1] (3.5.0-2 Debian-Security:13/stable-security [amd64])~%Inst hearth [0.4.0] (0.4.1 Hearth:trixie [amd64])~%2 upgraded, 0 newly installed, 0 to remove and 1 not upgraded.~%"))
+    (fiveam:is (= 2 (length packages)))
+    (fiveam:is (equal "3.5.0-1" (gethash "installed" (aref packages 0))))
+    (fiveam:is (equal "3.5.0-2" (gethash "candidate" (aref packages 0))))
+    (fiveam:is (eq :true (gethash "security" (aref packages 0))))
+    (fiveam:is (equalp #("kept-package") kept))
+    (fiveam:is (= 1 deferred)))
+  (let ((history (hearth::parse-apt-history
+                  (format nil "Start-Date: 2026-12-08  04:00:00~%Commandline: apt-get secret-option~%Upgrade: test (1, 2)~%End-Date: 2026-12-08  04:01:00~%~%Start-Date: 2026-12-08  04:02:00~%Install: incomplete (1)~%"))))
+    (fiveam:is (equal "2026-12-08  04:01:00" (gethash "finished" history)))
+    (fiveam:is (equal "test (1, 2)" (gethash "upgrade" history)))
+    (fiveam:is (not (search "secret-option" (hearth::json-text history))))))
+
+(fiveam:test next-package-check-respects-cadence-and-window
+  (fiveam:is (null (hearth::unix-time-or-nil 0)))
+  (let* ((window (hearth:maintenance))
+         (last (+ 2208988800 (local-time:timestamp-to-unix (timestamp "2026-12-07T03:45:00Z"))))
+         (now (local-time:timestamp-to-unix (timestamp "2026-12-08T03:30:00Z"))))
+    (fiveam:is (local-time:timestamp= (timestamp "2026-12-08T03:45:00Z") (hearth::next-package-check window last now)))
+    (fiveam:is (local-time:timestamp= (timestamp "2026-12-08T03:30:00Z") (hearth::next-package-check window nil now)))
+    (fiveam:is (local-time:timestamp= (timestamp "2026-12-09T03:00:00Z")
+                                     (hearth::next-package-check window nil (local-time:timestamp-to-unix (timestamp "2026-12-08T12:00:00Z")))))))
+
+(fiveam:test package-journal-preserves-success-on-error
+  (let* ((directory (uiop:ensure-directory-pathname (string-trim '(#\Newline)
+                                   (uiop:run-program '("mktemp" "-d" "/tmp/hearth-apt-journal-XXXXXX") :output :string))))
+         (hearth::*apply-root* directory)
+         (hearth::*apply-state* '(:last-package-check 100 :last-index-refresh 90))
+         (*standard-output* (make-string-output-stream)) (*error-output* (make-string-output-stream)))
+    (unwind-protect
+         (progn
+           (hearth::apt-command "--version")
+           (fiveam:is (eq :success (getf (getf hearth::*apply-state* :package-operation) :status)))
+           (fiveam:signals error (hearth::apt-command "hearth-invalid-operation"))
+           (fiveam:is (eq :failed (getf (getf hearth::*apply-state* :package-operation) :status)))
+           (fiveam:is (= 100 (getf hearth::*apply-state* :last-package-check)))
+           (fiveam:is (= 90 (getf hearth::*apply-state* :last-index-refresh))))
+      (uiop:delete-directory-tree directory :validate t))))

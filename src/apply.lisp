@@ -79,10 +79,29 @@ Compared with the running VM's inventory to conservatively trigger a rebuild whe
     identity))
 
 (defun apt-command (&rest arguments)
-  (host-command (append '("env" "DEBIAN_FRONTEND=noninteractive" "NEEDRESTART_MODE=l"
+  (let ((started (get-universal-time))
+        (command (format nil "apt-get ~{~A~^ ~}" arguments)))
+    (labels ((record (status &optional error)
+               (when *apply-root*
+                 (save-apply-state :package-operation
+                                   (list :command command :started started :finished (unless (eq status :running) (get-universal-time))
+                                         :status status :owner (sb-posix:getpid) :error error)))))
+      (record :running)
+      (handler-case
+          (prog1
+              (host-command (append '("env" "DEBIAN_FRONTEND=noninteractive" "NEEDRESTART_MODE=l"
                           "apt-get" "-y" "-o" "DPkg::Lock::Timeout=120"
                           "-o" "Dpkg::Options::=--force-confdef" "-o" "Dpkg::Options::=--force-confold")
-                        arguments)))
+                        ;; A partially failed refresh must not advance the
+                        ;; successful-index timestamp while leaving stale lists.
+                        (when (equal (first arguments) "update") '("--error-on=any"))
+                        arguments))
+            (when *apply-root*
+              (cond ((equal (first arguments) "update") (save-apply-state :last-index-refresh (get-universal-time)))
+                    ((member (first arguments) '("upgrade" "dist-upgrade") :test #'equal)
+                     (save-apply-state :last-package-upgrade (get-universal-time)))))
+            (record :success))
+        (error (condition) (record :failed (princ-to-string condition)) (error condition))))))
 
 (defun apt-source-files ()
   (append (when (probe-file #P"/etc/apt/sources.list") (list #P"/etc/apt/sources.list"))

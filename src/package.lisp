@@ -9,13 +9,13 @@
            :apply-configuration :bootstrap :manage :notify :serve :stop-server :main
            :*configuration* :*current-plan* :*statistics* :*request-statistics*
            :*metrics-history* :*metrics-snapshot* :*metric-counters* :*process-counters*
-           :*metrics-error* :*deployment-journal* :statistics-snapshot :metric-history-snapshot))
+           :*metrics-error* :*deployment-journal* :*package-observation* :statistics-snapshot :metric-history-snapshot))
 
 (defpackage :hearth-user
   (:use :cl :hearth))
 
 (in-package :hearth)
 
-(defparameter +version+ "0.4.0")
+(defparameter +version+ "0.4.1")
 (defvar *configuration* nil)
 (defvar *current-plan* nil)

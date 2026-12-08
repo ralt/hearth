@@ -180,9 +180,11 @@
     (set-machine-name name root)
     ;; These Debian packages supply both bootstrap tools and the source/runtime
     ;; needed to rebuild this single executable after an OS upgrade.
-    (apt-command "update")
-    (apply #'apt-command "install" '("git" "curl" "ca-certificates" "sbcl" "build-essential" "libssl-dev"
-                                     "nftables" "fail2ban" "python3-systemd" "openssh-server"))
+    (let* ((*apply-root* root)
+           (*apply-state* (when (probe-file (state-path "state.sexp")) (read-observation (state-path "state.sexp")))))
+      (apt-command "update")
+      (apply #'apt-command "install" '("git" "curl" "ca-certificates" "sbcl" "build-essential" "libssl-dev"
+                                       "nftables" "fail2ban" "python3-systemd" "openssh-server")))
     (unless (probe-file (merge-pathnames "HEAD" repository)) (initialize-repository repository))
     (let* ((*apply-root* root))
       (setf machine (bootstrap-repository root repository name (os-release-value "VERSION_CODENAME") (public-key-lines public-keys)))

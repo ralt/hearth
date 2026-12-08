@@ -98,6 +98,8 @@ logs, maintenance, release upgrades, and live inspection.
 The dashboard shows live resource graphs, process and service observations,
 deployment progress, and a read-only map of `hearth.lisp`. Its data stays on
 the VM, with no hosted monitoring account or browser polling loop.
+Updates shows cached package candidates, the last successful check, the next
+eligible maintenance check, package-operation status, and pending reboots.
 
 [![Maple's operations interface with live resource graphs](docs/images/operations.png)](docs/operations.md)
 

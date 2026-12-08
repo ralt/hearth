@@ -85,6 +85,7 @@ service hidden behind the interface:
 | `hearth:*process-counters*` | CPU ticks keyed by PID/start time. |
 | `hearth:*deployment-journal*` | Latest persistent apply journal observed by the collector. |
 | `hearth:*metrics-error*` | Latest collection error, cleared on successful collection. |
+| `hearth:*package-observation*` | Read-only cached APT candidates, holds, installed count, last transaction, observation time and collection error. |
 | `hearth:*statistics*` | Keyword-keyed process-lifetime counters; `hearth:statistics-snapshot` returns a locked copy. |
 | `hearth:*request-statistics*` | Per-route request count, errors, in-flight count, last status and last duration. |
 | `hearth::*dashboard-runtime-previous*` | Previous systemd PID/CPU counters for per-service rates. |
@@ -109,3 +110,20 @@ The collector uses `hearth::*metrics-lock*`; statistics use
 concurrent inspection. Live redefinitions retain `defvar` state. Changes made
 through Swank still need saving to source and rebuilding to survive process
 restart. This is a trusted administrator workshop, not a tenant boundary.
+
+## Package observations
+
+A separate worker reads the local APT cache once a minute with a time-bounded
+`apt-get -s upgrade`. Simulation and disabled persistent package-cache paths
+keep this observation read-only. It does not refresh indexes, download packages,
+or take package-manager locks. The source indexes can be older than the
+observation: the UI labels that distinction rather than claiming the system is
+fully up to date. A failed observation retains the last good candidates with
+an error. Resource graphs keep their own five-second collector.
+
+APT operation timing and success/failure are recorded in the existing apply
+journal. Last successful scheduled check and next eligible check are separate
+from an index refresh or a completed package transaction. Next eligibility uses
+the maintenance window plus the existing 24-hour cadence. Current APT history
+provides transaction dates and package changes; its command line is omitted.
+Holds, kept-back packages, and recorded reboot requests remain explicit.

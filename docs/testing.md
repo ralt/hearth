@@ -147,9 +147,13 @@ then starts a bounded CPU workload and observes it in the process data. It
 pushes a valid configuration whose build intentionally fails and checks that
 the desired commit differs from the still-running active release, with the
 error counter increased. The original declaration is restored through Git and
-the temporary workload is stopped. Browser checks cover all five views at
+the temporary workload is stopped. Browser checks cover all six views at
 desktop/mobile sizes, real chart updates, configuration mapping, log reads,
-and stream reconnection. Screenshots in the operations guide come from this
+and stream reconnection. Package-view checks cover APT simulation parsing,
+kept-back packages, version/source labels, cadence/window eligibility and
+preservation of successful journal timestamps after failure. The VM's package
+status and index files remain unchanged by reading the interface.
+Screenshots in the operations guide come from this
 actual VM, not fabricated metric data.
 
 ## Evidence and cleanup
