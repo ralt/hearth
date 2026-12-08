@@ -27,7 +27,7 @@ applications, rebuilding and restarting what needs it.
 - **Your whole server, in Git.** Give your applications and the place they run one clear, shared history.
 - **Push to deploy.** Ship a change with a push. Hearth takes care of getting it running.
 - **An address of its own.** Give each application a domain, with HTTPS looked after for you.
-- **Security built in.** Keep the doors closed until you choose to open them, with protection against repeated login attempts.
+- **Security is the baseline.** Hearth takes care of the everyday protection your server needs.
 - **Debian at heart.** No containers. Your applications share Debian's libraries and the care of a whole community.
 - **Care that continues.** Keep your applications at home as their foundations improve, from everyday updates to a new Debian release.
 - **Quiet hours mean quiet.** Choose when disruptive upkeep belongs. Missed the window? Wait for the next one.
