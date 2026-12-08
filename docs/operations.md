@@ -66,6 +66,11 @@ you request it; there is no browser polling loop. `/status` and `/plan` expose
 inspectable S-expression data; `/health` reports listener availability, not
 application/deployment success.
 
+![Maple’s operations page after a Git deployment, showing zero planned changes and application log downloads](images/operations.png)
+
+This screenshot comes from the running test VM after its Debian 12 to 13 upgrade
+and an SSH Git deployment. The operations interface is still an early prototype.
+
 Read `/logs?service=example`, or download
 `/logs?service=example&download=1`. Exports contain the latest 1,000 journal
 entries for that declared service. They are real journal output, not the
