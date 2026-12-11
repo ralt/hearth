@@ -16,6 +16,6 @@
 
 (in-package :hearth)
 
-(defparameter +version+ "0.4.1")
+(defparameter +version+ "0.4.2")
 (defvar *configuration* nil)
 (defvar *current-plan* nil)

@@ -65,10 +65,10 @@ Maintainer: Florian Margaine <florian@margaine.com>
 Homepage: https://margaine.com/hearth/
 Description: A self-hosted PaaS with Debian at heart. Pet, not cattle.
 Depends: ca-certificates, coreutils, curl, git, libc6 (>= 2.41), libssl3t64, passwd, systemd, tar, tzdata, util-linux, zlib1g
-Vendor: none
-Installed-Size: 14002
 Section: default
 Priority: optional
+Vendor: none
+Installed-Size: 14002
 
 Package: hearth
 Version: 0.4.1
@@ -85,6 +85,24 @@ Description: A self-hosted PaaS with Debian at heart. Pet, not cattle.
 Depends: ca-certificates, coreutils, curl, git, libc6 (>= 2.41), libssl3t64, passwd, systemd, tar, tzdata, util-linux, zlib1g
 Vendor: none
 Installed-Size: 14156
+Section: default
+Priority: optional
+
+Package: hearth
+Version: 0.4.2
+Architecture: amd64
+Filename: pool/main/h/hearth/hearth_0.4.2_amd64.deb
+Size: 13846896
+MD5sum: 976f8d93292aeebae122faff3e20b09b
+SHA1: e3d79876880d6fc11910b44d19e67a3db07f1f38
+SHA256: e0a053107014c35a9d42920fc60bae0b113545d8e96dd01b93c0459ad8dafdba
+SHA512: c42db19fdf7df631b0ff272007dd355ce8d27e4a4b6a1862de4f17c373940da7e3b37d36009d7e98df0073e9e4999fc706bc2e56833e33d6ac9e08c6fb3b5355
+Maintainer: Florian Margaine <florian@margaine.com>
+Homepage: https://margaine.com/hearth/
+Description: A self-hosted PaaS with Debian at heart. Pet, not cattle.
+Depends: ca-certificates, coreutils, curl, git, libc6 (>= 2.41), libssl3t64, passwd, systemd, tar, tzdata, util-linux, zlib1g
+Vendor: none
+Installed-Size: 14157
 Section: default
 Priority: optional
 

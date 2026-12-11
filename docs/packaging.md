@@ -14,7 +14,7 @@ instead of requiring a custom statically linkable SBCL runtime. The library
 still discovers the Debian packages providing loaded FFI libraries. System
 shared libraries are dependencies of the package, not copied into it.
 
-The package is `build/packages/hearth_0.4.1_amd64.deb`. It installs
+The package is `build/packages/hearth_0.4.2_amd64.deb`. It installs
 `/usr/bin/hearth`, its copyright/license text, and the README. Installation
 alone does not take over a machine: the administrator explicitly runs
 `hearth bootstrap --name Maple` to do that.
