@@ -20,7 +20,7 @@
     (declare (ignore out))
     (fiveam:is (not (zerop code)))
     (fiveam:is (not (null (search "pre-receive hook declined" err)))))
-  (fiveam:is (not (null (search expected-head (command (append (git-transport-prefix) '("ls-remote" "git@127.0.0.1:vm.git" "main")))))))
+  (fiveam:is (not (null (search expected-head (command (append (git-transport-prefix) '("ls-remote" "git@127.0.0.1:maple.git" "main")))))))
   (command (list "git" "-C" checkout "reset" "--hard" expected-head)))
 
 (fiveam:in-suite vm-integration)
@@ -33,7 +33,7 @@
            (original nil) (alternate nil))
       (unless (probe-file key) (command (list "ssh-keygen" "-q" "-t" "ed25519" "-N" "" "-f" key)))
       (setf alternate (string-trim '(#\Newline) (uiop:read-file-string (pathname (concatenate 'string (namestring key) ".pub")))))
-      (command (append (git-transport-prefix) (list "clone" "git@127.0.0.1:vm.git" checkout)))
+      (command (append (git-transport-prefix) (list "clone" "git@127.0.0.1:maple.git" checkout)))
       (setf original (uiop:read-file-string (merge-pathnames "hearth.lisp" checkout)))
       (unwind-protect
            (progn
@@ -49,7 +49,7 @@
                (text-file (merge-pathnames "hearth.lisp" checkout) "(machine")
                (commit-fixture checkout "Feature branches can contain unfinished configuration")
                (command (append (git-transport-prefix) (list "-C" checkout "push" "origin" "HEAD:refs/heads/hearth-fixture-wip")))
-               (fiveam:is (not (null (search "hearth-fixture-wip" (command (append (git-transport-prefix) '("ls-remote" "git@127.0.0.1:vm.git")))))))
+               (fiveam:is (not (null (search "hearth-fixture-wip" (command (append (git-transport-prefix) '("ls-remote" "git@127.0.0.1:maple.git")))))))
                (command (append (git-transport-prefix) (list "-C" checkout "push" "origin" ":refs/heads/hearth-fixture-wip")))
                (command (list "git" "-C" checkout "reset" "--hard" head)))
              (text-file (merge-pathnames "sites/docs/public/index.html" checkout) "A home for the docs.")
@@ -83,8 +83,8 @@
                (let ((*vm-administrator-key* key)) (vm-wait-ready revision)))
              (let ((*vm-administrator-key* key))
                (fiveam:is (equal (format nil "root~%") (guest "id -un")))
-               (fiveam:is (not (null (search "refs/heads/main" (command (append (git-transport-prefix key) '("ls-remote" "git@127.0.0.1:vm.git")))))))
-               (fiveam:is (ssh-git-rejected-p '("git-upload-pack 'vm.git'") (vm-path "id_ed25519")))
+               (fiveam:is (not (null (search "refs/heads/main" (command (append (git-transport-prefix key) '("ls-remote" "git@127.0.0.1:maple.git")))))))
+               (fiveam:is (ssh-git-rejected-p '("git-upload-pack 'maple.git'") (vm-path "id_ed25519")))
                (let ((*vm-administrator-key* nil))
                  (fiveam:is (not (zerop (nth-value 1 (command (append (ssh-arguments) '("id")) :check nil)))))))
              (format t "~&PASS: receive rejection, feature branches, working directories/users, static and proxy routing, release refresh, and Git-managed SSH rotation.~%"))

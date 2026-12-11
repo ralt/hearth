@@ -108,7 +108,7 @@
     (let* ((checkout (merge-pathnames "maple/" directory))
            (ssh-command (format nil "~{~A~^ ~}" (mapcar #'hearth::shell-word (butlast (ssh-arguments)))))
            (prefix (list "env" (concatenate 'string "GIT_SSH_COMMAND=" ssh-command) "git")))
-      (command (append prefix (list "clone" "git@127.0.0.1:vm.git" checkout)))
+      (command (append prefix (list "clone" "git@127.0.0.1:maple.git" checkout)))
       (dolist (file '("main.c" "Makefile"))
         (uiop:copy-file (project (concatenate 'string "examples/native-app/" file)) (merge-pathnames file checkout)))
       (text-file (merge-pathnames "hearth.lisp" checkout)

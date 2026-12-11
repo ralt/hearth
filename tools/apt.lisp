@@ -35,7 +35,7 @@
   (guest "/usr/bin/hearth bootstrap > /opt/hearth/build/hosted-bootstrap.log 2>&1")
   (fiveam:is (not (null (search ":PHASE :READY" (vm-wait-ready)))))
   (fiveam:is (not (null (search "refs/heads/main"
-                              (command (append (git-transport-prefix) '("ls-remote" "git@127.0.0.1:vm.git")))))))
+                              (command (append (git-transport-prefix) '("ls-remote" "git@127.0.0.1:maple.git")))))))
   (let ((policy (guest "apt-cache policy hearth")))
     (fiveam:is (not (null (search *apt-url* policy))))
     (text-file (vm-path "apt-policy.txt") policy))

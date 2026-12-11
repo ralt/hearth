@@ -67,15 +67,16 @@ Compared with the running VM's inventory to conservatively trigger a rebuild whe
     observed))
 
 (defun set-machine-name (name root)
-  (validate-machine-name name)
-  (let* ((hostname (string-downcase name))
+  (let* ((hostname (machine-slug name))
          (identity (list :name name :hostname hostname))
          (path (merge-pathnames "identity.sexp" root)))
     (unless (equal hostname (string-trim '(#\Space #\Newline #\Return)
                                          (uiop:read-file-string #P"/etc/hostname")))
       (host-command (list "hostnamectl" "set-hostname" hostname)))
-    (unless (and (probe-file path) (equal identity (read-observation path)))
-      (write-observation path identity))
+    ;; The restricted Git account reads the public machine name for SSH dispatch.
+    (unless (and (probe-file path) (equal identity (read-observation path))
+                 (= #o644 (logand #o777 (sb-posix:stat-mode (sb-posix:stat path)))))
+      (write-observation path identity :mode #o644))
     identity))
 
 (defun apt-command (&rest arguments)

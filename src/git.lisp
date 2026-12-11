@@ -26,24 +26,32 @@
                                                "rev-parse" "--verify" (concatenate 'string ref "^{commit}")))
                                  :output :string)))
 
-(defun git-dispatch-command (original repository)
-  "Map a narrowly accepted SSH command to an argv. Never invoke a shell.
-Only the logical repository vm.git is exposed, regardless of filesystem path."
-  (let ((operation (cond
-    ((member original '("git-receive-pack 'vm.git'" "git-receive-pack vm.git") :test #'equal)
-     "receive-pack")
-    ((member original '("git-upload-pack 'vm.git'" "git-upload-pack vm.git") :test #'equal)
-     "upload-pack")
-    (t (error "Unsupported Git SSH command: ~S" original)))))
+(defun machine-repository-name (name)
+  (format nil "~A.git" (machine-slug name)))
+
+(defun git-dispatch-command (original repository
+                             &optional (name (car (last (pathname-directory
+                                                        (uiop:ensure-directory-pathname repository))))))
+  "Map an SSH command for the exact repository name to an argv without a shell."
+  (let ((operation
+          (or (loop for pack in '("receive-pack" "upload-pack")
+                    when (or (equal original (format nil "git-~A '~A'" pack name))
+                             (equal original (format nil "git-~A ~A" pack name)))
+                      return pack)
+              (error "Unsupported Git SSH command: ~S" original))))
     (list "git" "-c" (format nil "core.hooksPath=~A" (repository-hooks repository))
           operation (namestring (pathname repository)))))
 
 (defun dispatch-git (repository)
-  (let ((command (uiop:getenv "SSH_ORIGINAL_COMMAND")))
+  (let* ((command (uiop:getenv "SSH_ORIGINAL_COMMAND"))
+         (root (uiop:pathname-parent-directory-pathname (uiop:ensure-directory-pathname repository)))
+         (identity (merge-pathnames "identity.sexp" root)))
     (unless command (error "git-shell requires SSH_ORIGINAL_COMMAND."))
     ;; Inherit the actual descriptors; Lisp character streams must not transcode
     ;; Git's binary protocol or buffer away its interactive packet exchange.
-    (let ((process (sb-ext:run-program (first (git-dispatch-command command repository))
-                                       (rest (git-dispatch-command command repository))
-                                       :search t :input t :output t :error t :wait t)))
-      (or (sb-ext:process-exit-code process) 1))))
+    (destructuring-bind (program &rest args)
+        (if (probe-file identity)
+            (git-dispatch-command command repository (machine-repository-name (getf (read-observation identity) :name)))
+            (git-dispatch-command command repository))
+      (let ((process (sb-ext:run-program program args :search t :input t :output t :error t :wait t)))
+        (or (sb-ext:process-exit-code process) 1)))))

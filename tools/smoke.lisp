@@ -32,7 +32,11 @@
 (fiveam:test executable-and-live-workshop
   (with-temporary-directory (directory "hearth-smoke")
     (let* ((binary (project "build/hearth")) (source (merge-pathnames "source/" directory))
-           (bare (merge-pathnames "vm.git/" directory)) (clone (merge-pathnames "clone/" directory))
+           (bare (merge-pathnames "repository.git/" directory))
+           (identity (merge-pathnames "identity.sexp" directory))
+           (ssh (merge-pathnames "ssh.sh" directory))
+           (git (list "env" "GIT_SSH_VARIANT=simple" (format nil "GIT_SSH=~A" ssh) "git"))
+           (remote "git@fixture:cafe-co.git")
            (http (free-port)) (swank (free-port)) (log (merge-pathnames "server.log" directory)))
       (fiveam:is (equal hearth::+version+ (string-trim '(#\Newline) (command (list binary "--version")))))
       (ensure-directories-exist source)
@@ -42,14 +46,16 @@
       (command (list "git" "-C" source "add" "."))
       (command (list "git" "-C" source "-c" "user.name=Hearth" "-c" "user.email=test@example.invalid"
                       "commit" "-m" "An application finds its home"))
-      (dolist (operation '("receive" "upload"))
-        (text-file (merge-pathnames (format nil "~A.sh" operation) directory)
-                    (format nil "#!/bin/sh~%SSH_ORIGINAL_COMMAND=~A exec ~A git-shell ~A~%"
-                            (hearth::shell-word (format nil "git-~A-pack 'vm.git'" operation))
-                            (hearth::shell-word (namestring binary)) (hearth::shell-word (namestring bare))) :mode #o700))
-      (command (list "git" "-C" source "push" (format nil "--receive-pack=~A" (merge-pathnames "receive.sh" directory)) bare "main"))
-      (command (list "git" "clone" "--no-local" (format nil "--upload-pack=~A" (merge-pathnames "upload.sh" directory)) bare clone))
-      (fiveam:is (equal "hello from Hearth" (uiop:read-file-string (merge-pathnames "hello.txt" clone))))
+      (hearth:write-observation identity '(:name "Café & Co." :hostname "cafe-co") :mode #o644)
+      (text-file ssh
+                 (format nil "#!/bin/sh~%SSH_ORIGINAL_COMMAND=\"$2\" exec ~A git-shell ~A~%"
+                         (hearth::shell-word (namestring binary)) (hearth::shell-word (namestring bare))) :mode #o700)
+      (command (append git (list "-C" source "push" remote "main")))
+      (command (append git (list "clone" remote)) :directory directory)
+      (fiveam:is (equal "hello from Hearth" (uiop:read-file-string (merge-pathnames "cafe-co/hello.txt" directory))))
+      (hearth:write-observation identity '(:name "Maple" :hostname "maple") :mode #o644)
+      (fiveam:is (not (zerop (nth-value 1 (command (append git (list "ls-remote" remote)) :check nil)))))
+      (fiveam:is (search "refs/heads/main" (command (append git '("ls-remote" "git@fixture:maple.git")))))
       (let ((process (uiop:launch-program
                        (list "env" (format nil "HOME=~A" directory) (namestring binary) "serve"
                              (namestring (project "examples/hearth.lisp")) "--observed"

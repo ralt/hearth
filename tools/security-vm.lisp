@@ -52,7 +52,7 @@
            (transport (format nil "~{~A~^ ~}" (mapcar #'hearth::shell-word (butlast (ssh-arguments)))))
            (original nil))
       (command (list "env" (concatenate 'string "GIT_SSH_COMMAND=" transport) "git" "clone"
-                      "git@127.0.0.1:vm.git" checkout))
+                      "git@127.0.0.1:maple.git" checkout))
       (setf original (uiop:read-file-string (merge-pathnames "hearth.lisp" checkout)))
       (unwind-protect
            (progn

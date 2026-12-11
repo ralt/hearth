@@ -232,10 +232,13 @@
           :ssh-protection (ssh-protection-data (machine-ssh-protection machine)))))
 
 (defun validate-machine-name (name)
-  (unless (and (stringp name) (<= 1 (length name) 63)
-               (simple-name-p (string-downcase name))
-               (alphanumericp (char name (1- (length name)))))
-    (error "Give your pet a hostname-friendly name: letters, numbers, and hyphens, beginning with a letter."))
+  (unless (and (stringp name)
+               (some (lambda (char)
+                       (and (graphic-char-p char) (not (sb-unicode:whitespace-p char))
+                            (not (eq (sb-unicode:general-category char) :cf))))
+                     name)
+               (notany (lambda (char) (member (sb-unicode:general-category char) '(:cc :cs :zl :zp))) name))
+    (error "Give your pet a visible, single-line name."))
   name)
 
 (defun digest-data (data)
@@ -244,6 +247,26 @@
     ;; instead of bundling an entire cryptography implementation for fingerprints.
     (subseq (uiop:run-program '("sha256sum") :input (make-string-input-stream (write-to-string data))
                                              :output :string :external-format :utf-8) 0 64)))
+
+(defun machine-slug (name)
+  "Derive a DNS label from a display name."
+  (let* ((folded (sb-unicode:casefold
+                  (sb-unicode:normalize-string (validate-machine-name name) :nfkd)))
+         (slug (with-output-to-string (stream)
+                 (loop with separator = nil
+                       for char across folded
+                       do (cond ((find char "abcdefghijklmnopqrstuvwxyz0123456789")
+                                 (when (and separator (plusp (file-position stream)))
+                                   (write-char #\- stream))
+                                 (write-char char stream)
+                                 (setf separator nil))
+                                ((not (member (sb-unicode:general-category char) '(:mn :mc :me)))
+                                 (setf separator t)))))))
+    (when (zerop (length slug))
+      (return-from machine-slug (concatenate 'string "pet-" (subseq (digest-data folded) 0 12))))
+    (when (digit-char-p (char slug 0))
+      (setf slug (concatenate 'string "pet-" slug)))
+    (string-right-trim "-" (subseq slug 0 (min 63 (length slug))))))
 
 (defun read-observation (path)
   "Read a single data form. Observations never evaluate Lisp."
@@ -254,7 +277,7 @@
           (error "Observation must contain one property list."))
         data))))
 
-(defun write-observation (path data)
+(defun write-observation (path data &key mode)
   "Atomically replace a local observation file."
   (ensure-directories-exist path)
   (uiop:with-temporary-file (:stream stream :pathname temporary
@@ -264,6 +287,7 @@
          (progn (let ((*print-readably* t) (*package* (find-package :cl-user)))
                   (write data :stream stream))
                 (terpri stream) (finish-output stream) (close stream)
+                (when mode (sb-posix:chmod temporary mode))
                 (uiop:rename-file-overwriting-target temporary (exact-target-pathname path)))
       (when (probe-file temporary) (delete-file temporary))))
   data)

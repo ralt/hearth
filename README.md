@@ -62,10 +62,12 @@ requirements, direct package downloads, source builds, and first deployment.
 
 ## Deploy
 
-From your computer:
+Bootstrap prints the Git URL. Hearth uses the machine name's slug for the
+hostname and repository path, so `Café & Co.` becomes `cafe-co.git`.
+Run this from your computer to clone Maple.
 
 ```sh
-git clone git@YOUR-SERVER:vm.git maple
+git clone git@YOUR-SERVER:maple.git
 cd maple
 # Add your application; edit the existing hearth.lisp configuration.
 git add .
@@ -119,15 +121,13 @@ repository history and imports root's public SSH keys into `:administrators`.
 Later key changes belong in that Git-managed list and update root and Git access
 together. Private keys stay on your computer.
 
-For a checkout made with the old root URL:
+If you already have a checkout, switch its remote to the URL bootstrap prints
+and pull the bootstrap commit. This example uses Maple's URL.
 
 ```sh
-git remote set-url origin git@YOUR-SERVER:vm.git
+git remote set-url origin git@YOUR-SERVER:maple.git
 git pull --ff-only
 ```
-
-Bootstrap records the name and administrator list in a commit, so pull before
-making your next change.
 
 ## Develop
 

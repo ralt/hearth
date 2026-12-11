@@ -35,7 +35,7 @@
            "systemctl reset-failed hearth-dashboard-cpu.service 2>/dev/null || true"))
   (with-temporary-directory (directory "hearth-observed")
     (let ((checkout (merge-pathnames "maple/" directory)) (original nil) (active nil))
-      (command (append (git-transport-prefix) (list "clone" "git@127.0.0.1:vm.git" checkout)))
+      (command (append (git-transport-prefix) (list "clone" "git@127.0.0.1:maple.git" checkout)))
       (setf original (uiop:read-file-string (merge-pathnames "hearth.lisp" checkout))
             active (dashboard-string-field (vm-overview) "activeRevision"))
       (unwind-protect

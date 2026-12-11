@@ -27,7 +27,7 @@
              :port 8080
              :hostname "app.example.com")))</code></pre>
 <div class="reference-table"><table><thead><tr><th>Machine field</th><th>Meaning and default</th></tr></thead><tbody>
-<tr><td><code>:name</code></td><td>Display name and hostname. Bootstrap records it explicitly. Letters, digits, and hyphens; begin with a letter, end with a letter or digit, up to 63 characters. Omitting it preserves the existing name.</td></tr>
+<tr><td><code>:name</code></td><td>A visible, single-line display name. Bootstrap records it explicitly. Hearth uses its slug for the hostname and Git path. For example, <code>"Café &amp; Co."</code> becomes <code>cafe-co.git</code>. Omitting it preserves the existing name.</td></tr>
 <tr><td><code>:release</code></td><td>Debian codename, default <code>"trixie"</code>. Recognizes <code>"bookworm"</code> and <code>"trixie"</code>; supports an upgrade from Bookworm to Trixie.</td></tr>
 <tr><td><code>:packages</code></td><td>List of Debian package names required by the machine, default empty. Service packages are added to these.</td></tr>
 <tr><td><code>:services</code></td><td>List of service objects, default empty. Names, HTTP ports, and public hostnames must be unique.</td></tr>
@@ -81,7 +81,7 @@
 <section id="access" class="reference-section"><p class="eyebrow">PEOPLE YOU TRUST</p><h2>SSH access.</h2><p>Bootstrap imports public keys from <code>/root/.ssh/authorized_keys</code>, or from an explicit <code>--git-authorized-keys FILE</code>, and commits them as <code>:administrators</code>. Private keys stay on your computer. Replace the illustrative lines below with complete real public keys.</p>
 <pre class="install-code"><code>:administrators '("ssh-ed25519 AAAA... alice-laptop"
                   "ssh-ed25519 AAAA... bob-laptop")</code></pre>
-<p>Push changes to this list to update both root SSH and Git access. Add a replacement, test it, then remove the old key in another commit. Empty lists and invalid keys are rejected. Restrictions such as <code>from=</code> are preserved; forced-command keys are rejected. The original root key file is retained but no longer grants additional access once Hearth manages root authentication.</p><p>Clone with <code>git clone git@YOUR-SERVER:vm.git</code>. The bare repository lives on that VM at <code>/var/lib/hearth/repository.git</code>. The dedicated Git account allows only Git transport; use root SSH for administration and tunnels to the private operations page and Swank.</p></section>
+<p>Push changes to this list to update both root SSH and Git access. Add a replacement, test it, then remove the old key in another commit. Empty lists and invalid keys are rejected. Restrictions such as <code>from=</code> are preserved; forced-command keys are rejected. The original root key file is retained but no longer grants additional access once Hearth manages root authentication.</p><p>For a machine named Maple, clone with <code>git clone git@YOUR-SERVER:maple.git</code>. Bootstrap prints the URL for your machine. The bare repository lives on that VM at <code>/var/lib/hearth/repository.git</code>. The dedicated Git account allows only Git transport; use root SSH for administration and tunnels to the private operations page and Swank.</p></section>
 <section id="network" class="reference-section"><p class="eyebrow">EXPLICIT OPENINGS</p><h2>Network and protection.</h2>
 <pre class="install-code"><code>:firewall (firewall
            :incoming '((:tcp 22) (:tcp 80) (:tcp 443))

@@ -211,8 +211,8 @@
     (host-command '("systemctl" "daemon-reload"))
     (host-command '("systemctl" "enable" "hearth.service"))
     (host-command '("systemctl" "restart" "hearth.service"))
-    (format t "~&~A has a home with Hearth.~%Git: git@YOUR-SERVER:vm.git~%Administrator public keys: ~A~%"
-            name key-source)
+    (format t "~&~A has a home with Hearth.~%Git: git@YOUR-SERVER:~A~%Administrator public keys: ~A~%"
+            name (machine-repository-name name) key-source)
     :ready))
 
 (defun bootstrap (&key name (state-root #P"/var/lib/hearth/") git-authorized-keys)

@@ -37,7 +37,7 @@
                             (getf observed :ssh-ports))))
         (push "The firewall would close administrator SSH access. Declare an incoming SSH TCP port." blockers))
       (when (and (machine-name machine) (not (equal (machine-name machine) (getf observed :name))))
-        (add :name-machine (machine-name machine) :hostname (string-downcase (machine-name machine))))
+        (add :name-machine (machine-name machine) :hostname (machine-slug (machine-name machine))))
       (when (firewall-needed-p (machine-firewall machine) (getf observed :firewall))
         (add :configure-firewall "network" :policy (firewall-data (machine-firewall machine))))
       (when (ssh-protection-needed-p (machine-ssh-protection machine) (getf observed :ssh-protection))

@@ -26,16 +26,17 @@ account. Bootstrap authorizes Git using the public keys in
 `/root/.ssh/authorized_keys` by default:
 
 ```sh
-git clone git@server:vm.git maple
+git clone git@server:maple.git
 ```
 
 Private keys stay with their owners. The server's SSH host key is a separate
 identity. Bootstrap records the name and imported public keys in `hearth.lisp`.
 
-The Git account accepts only Git upload/receive commands for `vm.git`. Shells,
-SFTP, PTYs, and forwarding are disabled. The root controller performs machine
-management; application services retain their separate users. Push access still
-grants administrative authority through the trusted machine configuration.
+The Git account accepts only Git upload/receive commands for the machine's
+slug followed by `.git`. Shells, SFTP, PTYs, and forwarding are disabled. The
+root controller performs machine management. Application services retain their
+separate users. Push access still grants administrative authority through the
+trusted machine configuration.
 
 To import another public-key file, use
 `sudo hearth bootstrap --git-authorized-keys /path/to/authorized_keys`.
@@ -61,7 +62,7 @@ additional access once the declared list manages root authentication.
 On an existing machine, `sudo hearth bootstrap` reuses its name. For a 0.2.0
 installation, upgrade the package and rerun bootstrap; repository history and
 root SSH keys are preserved. Update an existing checkout with
-`git remote set-url origin git@server:vm.git`, then `git pull --ff-only` to pick
+`git remote set-url origin git@server:maple.git`, then `git pull --ff-only` to pick
 up the bootstrap commit. The package upgrade pauses the
 controller to prevent the old image overwriting its replacement. Applications
 keep running; bootstrap resumes the controller. Upgrade Hearth from an
@@ -88,8 +89,12 @@ Reconciliation also runs at startup and maintenance deadlines, with periodic
 rechecks of outstanding work. The hook isn't the only opportunity to deploy.
 Application services continue independently of controller restarts.
 
-An optional `:name` in the configuration changes the machine name and hostname;
-omitting it preserves the bootstrap name. Service commands are argument arrays.
+An optional `:name` in the configuration changes the display name. Hearth uses
+its slug as the hostname and as the Git path, with `.git` appended. For example,
+`Café & Co.` becomes `cafe-co.git`. If the name produces no ASCII letters or
+digits, Hearth uses `pet-` followed by a short hash. If a rename changes the
+slug, update your local Git remote after the change applies. Omitting `:name`
+preserves the bootstrap name. Service commands are argument arrays.
 The prototype supports native build/run commands, package requirements, service
 accounts, persistent directories, and a loopback HTTP root for health checks.
 Secret injection, database migration recipes, and custom health paths remain

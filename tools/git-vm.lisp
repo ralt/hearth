@@ -56,11 +56,11 @@
     (fiveam:is (equal (format nil "root:git:660~%") (guest "stat -c '%U:%G:%a' /var/lib/hearth/control.sock"))))
   (with-temporary-directory (directory "hearth-git-user")
     (let ((checkout (merge-pathnames "maple/" directory)))
-      (command (append (git-transport-prefix) (list "clone" "git@127.0.0.1:vm.git" checkout)))
+      (command (append (git-transport-prefix) (list "clone" "git@127.0.0.1:maple.git" checkout)))
       (fiveam:is (not (null (search "main.c" (command (list "git" "-C" checkout "ls-files"))))))
       (fiveam:is (ssh-git-rejected-p '("id")))
       (fiveam:is (ssh-git-rejected-p '("git-upload-pack '/etc'")))
-      (fiveam:is (ssh-git-rejected-p '("git-upload-pack 'vm.git'; id")))
+      (fiveam:is (ssh-git-rejected-p '("git-upload-pack 'maple.git'; id")))
       (fiveam:is (not (zerop (nth-value 1
                                        (command (append (butlast (git-ssh-arguments))
                                                         '("-s" "git@127.0.0.1" "sftp")) :check nil)))))
@@ -99,13 +99,13 @@
              (guest "/usr/bin/hearth bootstrap --git-authorized-keys /root/hearth-git-alternate.pub >> /opt/hearth/build/git-bootstrap.log 2>&1")
              (let ((*vm-administrator-key* key))
                (vm-wait-ready)
-               (fiveam:is (ssh-git-rejected-p '("git-upload-pack 'vm.git'") (vm-path "id_ed25519")))
+               (fiveam:is (ssh-git-rejected-p '("git-upload-pack 'maple.git'") (vm-path "id_ed25519")))
                (fiveam:is (not (null (search "refs/heads/main"
-                                           (command (append (git-transport-prefix key) '("ls-remote" "git@127.0.0.1:vm.git")))))))
+                                           (command (append (git-transport-prefix key) '("ls-remote" "git@127.0.0.1:maple.git")))))))
                (guest "/usr/bin/hearth bootstrap >> /opt/hearth/build/git-bootstrap.log 2>&1")
                (vm-wait-ready)
                (fiveam:is (not (null (search "refs/heads/main"
-                                           (command (append (git-transport-prefix key) '("ls-remote" "git@127.0.0.1:vm.git")))))))))
+                                           (command (append (git-transport-prefix key) '("ls-remote" "git@127.0.0.1:maple.git")))))))))
         (handler-case
             (let ((*vm-administrator-key* key))
               (guest "/usr/bin/hearth bootstrap --git-authorized-keys /root/.ssh/authorized_keys >> /opt/hearth/build/git-bootstrap.log 2>&1"))

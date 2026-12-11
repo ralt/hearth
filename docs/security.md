@@ -66,7 +66,8 @@ one in a second push. Invalid keys and an explicitly empty list are rejected.
 Ordinary repeated bootstrap uses the declared list rather than reimporting
 revoked keys from the original file.
 
-Git transport uses a dedicated `git` user and `git@server:vm.git`. The bare
+Git transport uses a dedicated `git` user and a URL such as
+`git@server:maple.git` for a machine named Maple. The bare
 repository stays at `/var/lib/hearth/repository.git`; root-owned receive hooks
 live outside the Git-writable tree. OpenSSH's forced command allows only Git
 upload/receive for that repository. Shells, PTYs, SFTP, and forwarding are

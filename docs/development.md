@@ -59,9 +59,10 @@ Commands are argument arrays rather than shell strings. Explicit shell use is
 possible with an array such as `("sh" "-c" "...")`, because administrators are
 trusted. Persistent application data belongs outside release directories.
 
-An optional `:name` sets the machine's name and hostname. Omitting it preserves
-the name chosen at bootstrap. Service names, machine names, and ports are
-validated before planning.
+An optional `:name` sets the machine's display name. Its slug determines the
+hostname and Git repository path. Omitting `:name` preserves the name chosen
+at bootstrap. Service names, machine names, and ports are validated before
+planning.
 
 ## Tests and tools
 
