@@ -288,6 +288,16 @@
                                        :applications (list (hearth:application "website" :port 8080 :run '("true")
                                                                       :hostname "app.example.com")))))
 
+(fiveam:test offline-apt-scheduling
+  (uiop:with-temporary-file (:stream stream :pathname file)
+    (close stream)
+    (hearth::configure-apt-schedule file)
+    (let ((settings (uiop:run-program (list "apt-config" "-c" (namestring file) "shell"
+                                           "PERIODIC" "APT::Periodic::Enable"
+                                           "UPGRADE" "APT::Periodic::Unattended-Upgrade")
+                                      :output :lines)))
+      (fiveam:is (equal '("PERIODIC='0'" "UPGRADE='0'") settings)))))
+
 (fiveam:test infrastructure-and-isolation
   (let* ((db (hearth:postgresql "db" :databases '("shop") :users '("web")))
          (app (hearth:application "web" :run '("./start")

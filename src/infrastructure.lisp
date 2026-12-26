@@ -6,7 +6,15 @@
 (defun helper-command (file &rest arguments)
   (append (list "/usr/bin/python3" (namestring (merge-pathnames file *helper-directory*))) arguments))
 
+(defun configure-apt-schedule (&optional (file #P"/etc/apt/apt.conf.d/99-hearth-offline"))
+  ;; apt.systemd.daily can otherwise install upgrades or clean the
+  ;; downloaded archives between staging and the offline boot.
+  (let ((policy (format nil "APT::Periodic::Enable \"0\";~%APT::Periodic::Unattended-Upgrade \"0\";~%")))
+    (unless (and (probe-file file) (equal (uiop:read-file-string file) policy))
+      (write-text-file file policy))))
+
 (defun install-helpers ()
+  (configure-apt-schedule)
   (dolist (name '("volume.py" "backup.py" "offline.py"))
     (let ((text (cdr (assoc (concatenate 'string "src/" name) *embedded-controller-files* :test #'equal))))
       (unless text (error "Missing embedded ~A." name))

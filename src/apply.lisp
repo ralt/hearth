@@ -325,6 +325,7 @@ The caller must deliberately choose this entry point; planning never calls it."
                       (missing (set-difference (required-packages machine) (mapcar #'first (getf observed :packages)) :test #'equal))
                       (controller-rebuilt-now nil))
                  (verify-volume (machine-data-volume machine))
+                 (configure-apt-schedule)
                  (record-offline-result)
                  (when (plan-blockers plan) (error "Blocked: ~{~A~^; ~}" (plan-blockers plan)))
                  (when (administrators-needed-p machine (administrators-observation))

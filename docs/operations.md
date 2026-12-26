@@ -366,6 +366,10 @@ Normal maintenance defaults to **04:00–05:00 Europe/Paris**. Set the timezone
 and hours explicitly for the machine's actual off-hours. The test example's
 all-day UTC window is only for disposable regression VMs.
 
+Bootstrap disables APT's periodic jobs, including unattended upgrades, in
+`/etc/apt/apt.conf.d/99-hearth-offline`. Hearth takes over scheduling. Avoid
+running another package manager while a transaction is staged.
+
 Hearth checks Debian package updates during the window, at most once per 24
 hours. After changes it reobserves versions, rebuilds applications when their
 inputs changed, and rebuilds/restarts the controller when needed. Qlot-pinned
