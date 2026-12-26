@@ -8,6 +8,7 @@ deps:
 build:
 	$(SBCL) --no-userinit --non-interactive --load scripts/build.lisp
 test:
+	PYTHONPATH=src python3 -m unittest discover -s tests -p "test_*.py"
 	$(SBCL) --no-userinit --non-interactive --load scripts/test.lisp
 check: test
 	$(SBCL) --script scripts/check-site.lisp

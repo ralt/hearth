@@ -64,7 +64,7 @@
     (let* ((checkout (checkout-revision root repository revision))
            (configuration (merge-pathnames "hearth.lisp" checkout)))
       (setf *management-status* (list :phase :reconciling :desired-revision revision)
-            *configuration* (load-configuration configuration)
+            *configuration* (effective-machine (load-configuration configuration))
             *configuration-path* configuration)
       (let* ((*apply-root* root)
              (*apply-state* (when (probe-file (state-path "state.sexp")) (read-observation (state-path "state.sexp")))))
@@ -151,8 +151,13 @@
   *http-server*)
 
 (defun initial-machine-configuration (name release ports &optional keys)
-  (format nil "(in-package :hearth-user)~%~%;; Every opening is explicit. Remove or add rules here, then push.~%(machine :name ~S :release ~S~%~A :firewall (firewall :incoming '(~{(:tcp ~D)~^ ~})~%                     :outgoing '((:udp 53) (:tcp 53) (:tcp 80) (:tcp 443) (:udp 123))))~%"
-          name release (if keys (format nil " :administrators '~S~%" keys) "") ports))
+  (format nil "(in-package :hearth-user)~%~%;; Every opening is explicit. Remove or add rules here, then push.~%(machine :name ~S :release ~S~%~A~A :firewall (firewall :incoming '(~{(:tcp ~D)~^ ~})~%                     :outgoing '((:udp 53) (:tcp 53) (:tcp 80) (:tcp 443) (:udp 123))))~%"
+          name release (if *bootstrap-volume*
+                           (let ((*print-case* :downcase))
+                             (format nil " :data-volume (data-volume ~S ~S~@[ :backup (s3 ~{~S ~S~^ ~})~])~%"
+                                     (first *bootstrap-volume*) (second *bootstrap-volume*)
+                                     (getf *bootstrap-volume* :backup))) "")
+          (if keys (format nil " :administrators '~S~%" keys) "") ports))
 
 (defun bootstrap-repository (root repository name release &optional keys)
   (unless (handler-case (repository-head repository) (uiop:subprocess-error () nil))
@@ -183,8 +188,10 @@
     (let* ((*apply-root* root)
            (*apply-state* (when (probe-file (state-path "state.sexp")) (read-observation (state-path "state.sexp")))))
       (apt-command "update")
-      (apply #'apt-command "install" '("git" "curl" "ca-certificates" "sbcl" "build-essential" "libssl-dev"
+      (install-helpers)
+      (install-new-packages '("lvm2" "e2fsprogs" "python3" "git" "curl" "ca-certificates" "sbcl" "build-essential" "libssl-dev"
                                        "nftables" "fail2ban" "python3-systemd" "openssh-server")))
+    (bootstrap-volume root (or *bootstrap-volume* (data-volume)))
     (unless (probe-file (merge-pathnames "HEAD" repository)) (initialize-repository repository))
     (let* ((*apply-root* root))
       (setf machine (bootstrap-repository root repository name (os-release-value "VERSION_CODENAME") (public-key-lines public-keys)))
@@ -206,7 +213,7 @@
     (install-git-transport root repository key-source public-keys)
     (when (machine-administrators machine) (apply-administrators machine root))
     (write-text-file #P"/etc/systemd/system/hearth.service"
-                     (format nil "[Unit]~%Description=Hearth machine caretaker~%After=network-online.target hearth-firewall.service~%Wants=network-online.target~%Requires=hearth-firewall.service~%~%[Service]~%Type=simple~%ExecStart=~A manage --state-root ~A~%Restart=on-failure~%RestartSec=5~%KillMode=control-group~%TimeoutStopSec=180~%~%[Install]~%WantedBy=multi-user.target~%"
+                     (format nil "[Unit]~%Description=Hearth machine caretaker~%After=network-online.target hearth-firewall.service hearth-data.service~%Requires=hearth-data.service~%AssertPathIsMountPoint=/srv/hearth~%Wants=network-online.target~%Requires=hearth-firewall.service~%~%[Service]~%Type=simple~%ExecStart=~A manage --state-root ~A~%Restart=on-failure~%RestartSec=5~%KillMode=control-group~%TimeoutStopSec=180~%~%[Install]~%WantedBy=multi-user.target~%"
                              (unit-argument (namestring (controller-location root))) (unit-argument (namestring root))))
     (host-command '("systemctl" "daemon-reload"))
     (host-command '("systemctl" "enable" "hearth.service"))
@@ -215,7 +222,7 @@
             name (machine-repository-name name) key-source)
     :ready))
 
-(defun bootstrap (&key name (state-root #P"/var/lib/hearth/") git-authorized-keys)
+(defun bootstrap (&key name volume (state-root #P"/var/lib/hearth/") git-authorized-keys)
   "Bootstrap or migrate without changing repository history or root SSH keys."
   (unless (zerop (sb-posix:geteuid)) (error "Bootstrapping a machine requires root."))
   (let* ((root (uiop:ensure-directory-pathname state-root))
@@ -240,7 +247,8 @@
                    (if (and (not git-authorized-keys) machine (machine-administrators machine))
                        (values (namestring *administrator-keys-file*) (validate-git-public-keys (administrator-keys-text machine)))
                        (bootstrap-key-source root git-authorized-keys))
-                 (let ((running (system-active-p "hearth.service")))
+                 (let ((*bootstrap-volume* (or volume (when machine (machine-data-volume machine))))
+                       (running (system-active-p "hearth.service")))
                    (when running (host-command '("systemctl" "stop" "hearth.service")))
                    (handler-case (bootstrap-install display-name root key-source public-keys)
                      (error (condition)

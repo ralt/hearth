@@ -5,7 +5,6 @@
 (defvar *configuration-path* nil)
 (defvar *observation-path* nil)
 (defvar *plan-lock* (sb-thread:make-mutex :name "hearth plan"))
-(defvar *management-root* nil)
 (defvar *management-status* nil)
 (defvar *machine-name* nil)
 (defvar *stop-management-hook* nil)
@@ -46,7 +45,7 @@
 
 (defun logs-handler ()
   (let* ((name (hunchentoot:get-parameter "service"))
-         (service (and *configuration* (find name (machine-services *configuration*) :key #'service-name :test #'equal))))
+         (service (and *configuration* (find name (machine-applications *configuration*) :key #'service-name :test #'equal))))
     (unless service (setf (hunchentoot:return-code*) 404) (return-from logs-handler "Unknown service"))
     (setf (hunchentoot:content-type*) "text/plain; charset=utf-8"
           (hunchentoot:header-out "Cache-Control") "no-store")

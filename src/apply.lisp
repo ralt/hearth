@@ -6,6 +6,7 @@ It carries Hearth's source and Qlot lockfile so a binary-only installation can r
 (defvar *controller-package-fingerprint* nil
   "Hash of the installed Debian package inventory when scripts/build.lisp saved this executable.
 Compared with the running VM's inventory to conservatively trigger a rebuild when shared libraries may have changed.")
+(defvar *management-root* nil)
 (defvar *apply-state* nil)
 (defvar *apply-root* nil)
 
@@ -53,13 +54,21 @@ Compared with the running VM's inventory to conservatively trigger a rebuild whe
   (let ((observed (observe-debian)))
     (when (probe-file (state-path "identity.sexp"))
       (setf (getf observed :name) (getf (read-observation (state-path "identity.sexp")) :name)))
+    (when (and (not (local-guest-p)) (probe-file (state-path "storage.sexp")))
+      (setf (getf observed :volume-source) (getf (read-observation (state-path "storage.sexp")) :source)))
     (setf (getf observed :administrators) (administrators-observation)
           (getf observed :ssh-ports) (ssh-listening-ports)
           (getf observed :ssh-protection) (ssh-protection-observation)
           (getf observed :firewall) (firewall-observation)
           (getf observed :routing) (routing-observation)
-          (getf observed :services)
+          (getf observed :services) (getf *apply-state* :services)
+          (getf observed :stopped-providers)
           (loop for prior in (getf *apply-state* :services)
+                unless (system-active-p (provider-unit (getf prior :name))) collect (getf prior :name))
+          (getf observed :offline-pending) (getf *apply-state* :offline-pending)
+          (getf observed :backup) (when (system-active-p "hearth-backup.timer") (getf *apply-state* :backup))
+          (getf observed :applications)
+          (loop for prior in (getf *apply-state* :applications)
                 for copy = (copy-tree prior)
                 do (setf (getf copy :running) (if (getf copy :static) (not (null (probe-file (getf copy :release))))
                                                 (system-active-p (application-unit-name (getf copy :name)))))
@@ -139,27 +148,11 @@ Compared with the running VM's inventory to conservatively trigger a rebuild whe
     (dolist (path (apt-source-files))
       (let ((saved (merge-pathnames (file-namestring path) backup)))
         (unless (probe-file saved) (uiop:copy-file path saved))))
-    (write-text-file #P"/etc/apt/sources.list.d/hearth.sources"
+    ;; Only APT's staging transaction sees the new release until the offline boot.
+    (write-text-file #P"/var/lib/hearth-offline/release.sources"
                      (format nil "Types: deb~%URIs: https://deb.debian.org/debian~%Suites: ~A ~A-updates~%Components: main non-free-firmware~%Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg~%~%Types: deb~%URIs: https://deb.debian.org/debian-security~%Suites: ~A-security~%Components: main non-free-firmware~%Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg~%" target target target))
-    (dolist (path (apt-source-files))
-      (unless (equal (file-namestring path) "hearth.sources")
-        (delete-file path)))))
-
-(defun upgrade-release (from target)
-  (unless (and (equal from "bookworm") (equal target "trixie"))
-    (error "No release recipe for ~A to ~A." from target))
-  (save-apply-state :phase :upgrading-release :release-from from :release-target target
-                    :controller-rebuilt nil :reboot-after-upgrade t
-                    :upgrade-boot (string-trim '(#\Newline) (uiop:read-file-string #P"/proc/sys/kernel/random/boot_id")))
-  ;; Finish an interrupted dpkg transaction before attempting APT again.
-  (host-command '("env" "DEBIAN_FRONTEND=noninteractive" "dpkg" "--force-confdef" "--force-confold" "--configure" "-a"))
-  (configure-release-sources target)
-  (apt-command "update")
-  (apt-command "upgrade")
-  (apt-command "dist-upgrade")
-  (unless (equal (os-release-value "VERSION_CODENAME") target)
-    (error "APT finished, but the observed Debian release is not ~A." target))
-  (save-apply-state :phase :packages-upgraded :last-package-check (get-universal-time)))
+    '("-o" "Dir::Etc::sourcelist=/var/lib/hearth-offline/release.sources"
+      "-o" "Dir::Etc::sourceparts=-" "-o" "APT::Get::List-Cleanup=false")))
 
 (defun rebuild-controller ()
   ;; The VM need not have a development checkout. Restore the source/lockfile
@@ -183,12 +176,20 @@ Compared with the running VM's inventory to conservatively trigger a rebuild whe
     (save-apply-state :phase :controller-rebuilt :controller-rebuilt t)))
 
 (defun ensure-service-user (service)
-  (let ((user (service-user service)))
+  (let ((user (service-user service))
+        (label (format nil "Hearth application ~A" (service-name service))))
     (unless (zerop (host-command (list "id" "-u" user) :check nil))
-      (host-command (list "useradd" "--system" "--no-create-home" "--shell" "/usr/sbin/nologin" user)))
-    (when (service-state-directory service)
-      (host-command (list "install" "-d" "-m" "0750" "-o" user
-                          (service-state-directory service))))))
+      (host-command (list "useradd" "--system" "--user-group" "--no-create-home"
+                          "--comment" label "--shell" "/usr/sbin/nologin" user)))
+    (let ((fields (uiop:split-string
+                   (first (uiop:run-program (list "getent" "passwd" user) :output :lines))
+                   :separator '(#\:))))
+      (unless (and (equal (fifth fields) label) (equal (seventh fields) "/usr/sbin/nologin")
+                   (not (equal (third fields) "0")))
+        (error "Refusing to reuse an unmanaged account for ~A." user)))
+    (host-command (list "install" "-d" "-m" "0700" "-o" user "-g" user (application-state-path service)))
+    (when (local-guest-p)
+      (host-command (list "chown" "-R" (format nil "~A:~A" user user) (application-state-path service))))))
 
 (defun source-revision (source)
   (let ((dirty (uiop:run-program (append '("git") (trusted-git-options source)
@@ -201,10 +202,9 @@ Compared with the running VM's inventory to conservatively trigger a rebuild whe
 
 (defun build-service (service source revision input)
   (let* ((name (service-name service))
-         (release (state-path (format nil "releases/~A/~A/" name input)))
+         (release (pathname (format nil "/srv/hearth/deployments/~A/releases/~A/" name input)))
          (marker (merge-pathnames ".hearth-built" release))
          (archive (state-path (format nil "~A-source.tar" name))))
-    (ensure-service-user service)
     (unless (probe-file marker)
       (when (probe-file release) (uiop:delete-directory-tree release :validate t))
       (ensure-directories-exist release)
@@ -216,7 +216,12 @@ Compared with the running VM's inventory to conservatively trigger a rebuild whe
         (when (probe-file archive) (delete-file archive)))
       (host-command (list "chown" "-R" (service-user service) (namestring release)))
       (dolist (command (service-build service))
-        (host-command (append (list "runuser" "-u" (service-user service) "--" "env" "HOME=/tmp"
+        (host-command (append (list "systemd-run" "--quiet" "--wait" "--pipe" "--collect"
+                                    "--uid" (service-user service) "--property=ProtectSystem=strict"
+                                    "--property=NoNewPrivileges=yes" "--property=PrivateDevices=yes" "--property=PrivateTmp=yes" "--property=ProtectHome=yes"
+                                    (format nil "--property=ReadWritePaths=~A" release)
+                                    "--working-directory" (namestring (service-working-directory service release))
+                                    "--" "env" "HOME=/tmp"
                                     "PATH=/usr/local/bin:/usr/bin:/bin") command)
                        :directory (service-working-directory service release)))
       ;; Application users can execute the finished release, but cannot modify
@@ -234,7 +239,7 @@ Compared with the running VM's inventory to conservatively trigger a rebuild whe
 (defun service-healthy-p (service)
   (when (null (service-run service))
     (return-from service-healthy-p
-      (let ((prior (find (service-name service) (getf *apply-state* :services) :key (lambda (x) (getf x :name)) :test #'equal)))
+      (let ((prior (find (service-name service) (getf *apply-state* :applications) :key (lambda (x) (getf x :name)) :test #'equal)))
         (and (getf prior :static) (getf prior :release) (probe-file (getf prior :release))))))
   (and (system-active-p (application-unit-name (service-name service)))
        (or (not (service-port service))
@@ -263,9 +268,10 @@ Compared with the running VM's inventory to conservatively trigger a rebuild whe
         (error condition)))))
 
 (defun apply-services (machine observed source revision)
-  (dolist (service (machine-services machine))
+  (dolist (service (machine-applications machine))
+    (ensure-service-user service)
     (let* ((input (build-input service observed revision (machine-release machine)))
-           (prior (find (service-name service) (getf *apply-state* :services)
+           (prior (find (service-name service) (getf *apply-state* :applications)
                          :key (lambda (x) (getf x :name)) :test #'equal)))
       (when (or (not (equal input (getf prior :build-input))) (not (service-healthy-p service)))
         (let ((release (build-service service source revision input)))
@@ -273,26 +279,28 @@ Compared with the running VM's inventory to conservatively trigger a rebuild whe
           (if (service-run service) (activate-service service release)
               (when (and prior (not (getf prior :static)))
                 (host-command (list "systemctl" "disable" "--now" (application-unit-name (service-name service))))))
-          (save-apply-state :services
+          (host-command (helper-command "volume.py" "activate" (service-name service) input
+                                        (princ-to-string (machine-keep-releases machine))))
+          (save-apply-state :applications
                             (cons (list :name (service-name service) :build-input input
                                          :configuration (service-data service) :release (namestring release)
                                          :static (null (service-run service)))
-                                  (remove (service-name service) (getf *apply-state* :services)
+                                  (remove (service-name service) (getf *apply-state* :applications)
                                           :key (lambda (x) (getf x :name)) :test #'equal)))))
-      (let ((record (find (service-name service) (getf *apply-state* :services)
+      (let ((record (find (service-name service) (getf *apply-state* :applications)
                           :key (lambda (x) (getf x :name)) :test #'equal)))
         (when (and (getf record :release)
                    (not (equal (service-locations service) (getf (getf record :configuration) :locations))))
           (prepare-static-roots service (pathname (getf record :release))))
         (unless (equal (getf record :configuration) (service-data service))
           (setf (getf record :configuration) (service-data service))
-          (save-apply-state :services (getf *apply-state* :services))))))
-  (dolist (prior (copy-list (getf *apply-state* :services)))
-    (unless (find (getf prior :name) (machine-services machine) :key #'service-name :test #'equal)
+          (save-apply-state :applications (getf *apply-state* :applications))))))
+  (dolist (prior (copy-list (getf *apply-state* :applications)))
+    (unless (find (getf prior :name) (machine-applications machine) :key #'service-name :test #'equal)
       (unless (getf prior :static)
         (host-command (list "systemctl" "disable" "--now" (application-unit-name (getf prior :name)))))
       ;; Keep release directories and state; stopping a service is not data deletion.
-      (save-apply-state :services (remove prior (getf *apply-state* :services))))))
+      (save-apply-state :applications (remove prior (getf *apply-state* :applications))))))
 
 (defun apply-configuration (configuration source &key (state-root #P"/var/lib/hearth/") (reboot t))
   "Apply a trusted configuration to this dedicated Debian host. Requires root.
@@ -302,7 +310,7 @@ The caller must deliberately choose this entry point; planning never calls it."
                                                                                 (uiop:ensure-directory-pathname state-root)))))
          (*apply-state* (if (probe-file (state-path "state.sexp"))
                             (read-observation (state-path "state.sexp")) nil))
-         (machine (load-configuration configuration))
+         (machine (effective-machine (load-configuration configuration)))
          (revision (source-revision source)))
     ;; POSIX advisory locking releases automatically on crash or reboot.
     (with-open-file (lock (state-path "apply.lock") :direction :output :if-exists :append :if-does-not-exist :create)
@@ -313,11 +321,11 @@ The caller must deliberately choose this entry point; planning never calls it."
                       (plan (make-plan machine observed :revision revision))
                       (open (maintenance-open-p (machine-maintenance machine)))
                       (target (machine-release machine))
-                      (upgrading (or (not (equal target (getf observed :release)))
-                                     (and (getf *apply-state* :release-target)
-                                          (not (getf *apply-state* :controller-rebuilt)))))
+                      (upgrading (not (equal target (getf observed :release))))
                       (missing (set-difference (required-packages machine) (mapcar #'first (getf observed :packages)) :test #'equal))
                       (controller-rebuilt-now nil))
+                 (verify-volume (machine-data-volume machine))
+                 (record-offline-result)
                  (when (plan-blockers plan) (error "Blocked: ~{~A~^; ~}" (plan-blockers plan)))
                  (when (administrators-needed-p machine (administrators-observation))
                    (apply-administrators machine *apply-root*))
@@ -328,19 +336,32 @@ The caller must deliberately choose this entry point; planning never calls it."
                  (when (and (find "nftables" (getf observed :packages) :key #'first :test #'equal)
                             (firewall-needed-p (machine-firewall machine) (firewall-observation)))
                    (apply-firewall (machine-firewall machine)))
-                 (when (and (or upgrading missing) (not open))
+                 (when (and upgrading (not open))
                    (save-apply-state :phase :waiting-for-maintenance)
                    (return-from apply-configuration :deferred))
                  (when (machine-name machine) (set-machine-name (machine-name machine) *apply-root*))
                  (when upgrading
-                   (upgrade-release (or (getf *apply-state* :release-from) (getf observed :release)) target)
-                   (rebuild-controller))
-                 (when (and open (not upgrading)
-                            (>= (- (get-universal-time) (getf *apply-state* :last-package-check 0)) (* 24 60 60)))
-                   (apt-command "update") (apt-command "upgrade")
-                   (save-apply-state :last-package-check (get-universal-time)))
+                   (when (machine-services machine)
+                     (error "Migrate PostgreSQL before a Debian major release change."))
+                   (let ((options (configure-release-sources target)))
+                     (apply #'apt-command "update" options)
+                     (unless (prepare-offline machine reboot (cons "dist-upgrade" options))
+                       (error "No packages available for release transition.")))
+                   (return-from apply-configuration :deferred))
+                 (when (machine-services machine)
+                   (disable-automatic-cluster))
                  (when missing
-                   (apt-command "update") (apply #'apt-command "install" missing))
+                   (apt-command "update")
+                   (when (installation-upgrades-p missing)
+                     (prepare-offline machine reboot (cons "install" missing))
+                     (return-from apply-configuration :deferred))
+                   (install-new-packages missing))
+                 (when (and open (not (local-guest-p))
+                            (>= (- (get-universal-time) (getf *apply-state* :last-package-check 0)) 86400))
+                   (apt-command "update")
+                   (when (prepare-offline machine reboot '("upgrade"))
+                     (return-from apply-configuration :deferred))
+                   (save-apply-state :last-package-check (get-universal-time)))
                  (when (firewall-needed-p (machine-firewall machine) (firewall-observation))
                    (apply-firewall (machine-firewall machine)))
                  (when (ssh-protection-needed-p (machine-ssh-protection machine) (ssh-protection-observation))
@@ -350,34 +371,32 @@ The caller must deliberately choose this entry point; planning never calls it."
                    ;; was built, not merely before/after this APT invocation.
                    ;; This also retries a rebuild interrupted on an earlier run.
                    ;; All packages participate for now, including unrelated ones.
-                   (when (and (not upgrading)
+                   (when (and (not upgrading) (not (local-guest-p))
                               (not (equal *controller-package-fingerprint*
                                           (digest-data (getf after :packages)))))
                      (rebuild-controller)
                      (setf controller-rebuilt-now t))
                    (setf observed after))
                  (save-apply-state :phase :applying-services :desired-revision revision)
+                 (apply-providers machine)
                  (apply-services machine observed source revision)
                  (when (routing-needed-p machine (routing-observation))
                    (save-apply-state :phase :configuring-routing)
                    (apply-routing machine))
+                 (record-deployment machine revision)
+                 (configure-backup machine)
                  (save-apply-state :phase :ready :active-revision revision :last-error nil
                                    :generation (plan-generation (make-plan machine (managed-observation) :revision revision)))
-                 (let* ((boot (string-trim '(#\Newline) (uiop:read-file-string #P"/proc/sys/kernel/random/boot_id")))
-                        (pending (and (getf *apply-state* :reboot-after-upgrade)
-                                      (equal boot (getf *apply-state* :upgrade-boot)))))
-                   (when (and (getf *apply-state* :reboot-after-upgrade) (not pending))
-                     (save-apply-state :reboot-after-upgrade nil :phase :verified-after-reboot))
-                   (when (and reboot (or pending (getf observed :reboot-required)))
-                     ;; Recheck wall time at the last possible moment: a long
-                     ;; upgrade must not carry a reboot beyond the window.
-                     (if (maintenance-open-p (machine-maintenance machine))
-                         (progn (save-apply-state :phase :reboot-requested)
-                                (host-command '("systemctl" "reboot")))
-                         (save-apply-state :phase :waiting-for-reboot)))
-                   (when (and controller-rebuilt-now (not pending)
+                 (when (and reboot (not (local-guest-p)) (getf observed :reboot-required))
+                   ;; Recheck wall time at the last possible moment: a long
+                   ;; upgrade must not carry a reboot beyond the window.
+                   (if (maintenance-open-p (machine-maintenance machine))
+                       (progn (save-apply-state :phase :reboot-requested)
+                              (host-command '("systemctl" "reboot")))
+                       (save-apply-state :phase :waiting-for-reboot)))
+                 (when (and controller-rebuilt-now
                               (probe-file #P"/etc/systemd/system/hearth.service"))
-                     (host-command '("systemctl" "try-restart" "--no-block" "hearth.service"))))
+                     (host-command '("systemctl" "try-restart" "--no-block" "hearth.service")))
                  :ready)
              (error (condition)
                (save-apply-state :last-error (princ-to-string condition))

@@ -1,7 +1,7 @@
 (in-package :hearth-tools)
 
 (defun applications-fixture (keys)
-  (format nil "(in-package :hearth-user)~%(machine :name \"Maple\" :release \"trixie\"~% :administrators '~S~% :maintenance (maintenance :start \"00:00\" :end \"23:59\" :timezone \"UTC\")~% :firewall (firewall :incoming '((:tcp 22) (:tcp 80)) :outgoing '((:udp 53) (:tcp 53) (:tcp 80) (:tcp 443) (:udp 123)))~% :services (list~% (service \"example\" :directory \"apps/api\" :packages '(\"build-essential\" \"pkg-config\" \"libssl-dev\") :build '((\"make\")) :run '(\"./bin/website\") :port 8080 :hostname \"app.hearth.test\" :tls :off :locations '((\"/assets/\" :root \"public\") (\"/\" :proxy t)))~% (service \"docs\" :directory \"sites/docs\" :hostname \"docs.hearth.test\" :tls :off :locations '((\"/\" :root \"public\")))~% (service \"fixture-worker\" :directory \"jobs\" :state-directory \"/var/lib/hearth-fixture-worker\" :run '(\"/bin/sh\" \"-c\" \"pwd > /var/lib/hearth-fixture-worker/pwd; id -un > /var/lib/hearth-fixture-worker/user; exec sleep infinity\"))))~%" keys))
+  (format nil "(in-package :hearth-user)~%(machine :name \"Maple\" :release \"trixie\"~% :administrators '~S~% :maintenance (maintenance :start \"00:00\" :end \"23:59\" :timezone \"UTC\")~% :firewall (firewall :incoming '((:tcp 22) (:tcp 80)) :outgoing '((:udp 53) (:tcp 53) (:tcp 80) (:tcp 443) (:udp 123)))~% :applications (list~% (application \"example\" :directory \"apps/api\" :packages '(\"build-essential\" \"pkg-config\" \"libssl-dev\") :build '((\"make\")) :run '(\"./bin/website\") :port 8080 :hostname \"app.hearth.test\" :tls :off :locations '((\"/assets/\" :root \"public\") (\"/\" :proxy t)))~% (application \"docs\" :directory \"sites/docs\" :hostname \"docs.hearth.test\" :tls :off :locations '((\"/\" :root \"public\")))~% (application \"fixture-worker\" :directory \"jobs\" :run '(\"/bin/sh\" \"-c\" \"pwd > /srv/hearth/applications/fixture-worker/pwd; id -un > /srv/hearth/applications/fixture-worker/user; exec sleep infinity\"))))~%" keys))
 
 (defun commit-fixture (checkout message)
   (command (list "git" "-C" checkout "add" "."))
@@ -42,10 +42,10 @@
                                   "(machine :administrators nil)"
                                   "(machine :administrators '(\"ssh-ed25519 broken\"))"
                                   "(machine :firewall (firewall))"
-                                  "(machine :firewall (firewall :incoming '((:tcp 22))) :services (list (service \"bad\" :directory \"missing\" :run '(\"true\"))))"))
+                                  "(machine :firewall (firewall :incoming '((:tcp 22))) :applications (list (application \"bad\" :directory \"missing\" :run '(\"true\"))))"))
                  (rejected-fixture checkout text head))
                (command (list "ln" "-s" "/etc" (merge-pathnames "escape" checkout)))
-               (rejected-fixture checkout "(machine :firewall (firewall :incoming '((:tcp 22))) :services (list (service \"bad\" :directory \"escape\" :run '(\"true\"))))" head)
+               (rejected-fixture checkout "(machine :firewall (firewall :incoming '((:tcp 22))) :applications (list (application \"bad\" :directory \"escape\" :run '(\"true\"))))" head)
                (text-file (merge-pathnames "hearth.lisp" checkout) "(machine")
                (commit-fixture checkout "Feature branches can contain unfinished configuration")
                (command (append (git-transport-prefix) (list "-C" checkout "push" "origin" "HEAD:refs/heads/hearth-fixture-wip")))
@@ -68,8 +68,10 @@
              (dolist (path '("/missing" "/.secret" "/escape"))
                (fiveam:is (member (guest (format nil "curl -sS -o /dev/null -w '%{http_code}' -H 'Host: docs.hearth.test' http://127.0.0.1~A" path)) '("403" "404") :test #'equal)))
              (fiveam:is (equal "404" (guest "curl -sS -o /dev/null -w '%{http_code}' -H 'Host: app.hearth.test' http://127.0.0.1/assets/missing")))
-             (fiveam:is (equal (format nil "fixture-worker~%") (guest "cat /var/lib/hearth-fixture-worker/user")))
-             (fiveam:is (not (null (search "/jobs" (guest "cat /var/lib/hearth-fixture-worker/pwd")))))
+             (guest "pid=$(systemctl show hearth-fixture-worker -p MainPID --value)"
+                    "nsenter -t $pid -m runuser -u fixture-worker -- sh -ec 'cd /srv/hearth/applications; mkdir -p fixture-worker/nested; touch fixture-worker/nested/test; test ! -w example; test ! -w /etc; test ! -w /srv/hearth/deployments/fixture-worker/current'")
+             (fiveam:is (equal (format nil "fixture-worker~%") (guest "cat /srv/hearth/applications/fixture-worker/user")))
+             (fiveam:is (not (null (search "/jobs" (guest "cat /srv/hearth/applications/fixture-worker/pwd")))))
              (fiveam:is (equal (format nil "example~%") (guest "systemctl show hearth-example.service -p User --value")))
              (fiveam:is (not (null (search "/apps/api" (guest "systemctl show hearth-example.service -p WorkingDirectory --value")))))
              (fiveam:is (equal "" (guest "test ! -e /etc/systemd/system/hearth-docs.service; nginx -t >/dev/null 2>&1")))
@@ -93,4 +95,4 @@
         (commit-fixture checkout "Restore the original machine after application tests")
         (handler-case (push-fixture checkout key) (error () (push-fixture checkout)))
         (vm-wait-ready)
-        (guest "rm -rf /var/lib/hearth-fixture-worker")))))
+        (guest "rm -rf /srv/hearth/applications/fixture-worker")))))

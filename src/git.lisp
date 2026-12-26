@@ -53,5 +53,8 @@
         (if (probe-file identity)
             (git-dispatch-command command repository (machine-repository-name (getf (read-observation identity) :name)))
             (git-dispatch-command command repository))
-      (let ((process (sb-ext:run-program program args :search t :input t :output t :error t :wait t)))
+      ;; The git account owns the mounted directory, not the root-owned link.
+      (setf (car (last args)) (namestring (truename repository)))
+      (let ((process (sb-ext:run-program "flock"
+                                        (append (list "--shared" (namestring identity) program) args) :search t :input t :output t :error t :wait t)))
         (or (sb-ext:process-exit-code process) 1)))))

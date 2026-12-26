@@ -34,7 +34,7 @@
   (let ((hearth::*metrics-capacity* 3) (hearth::*metrics-history* (vector :newest :oldest :middle))
         (hearth::*metrics-position* 1) (hearth::*metrics-count* 3))
     (fiveam:is (equalp #(:oldest :middle :newest) (hearth:metric-history-snapshot))))
-  (let* ((service (hearth:service "docs" :hostname "docs.example.com" :tls :off :locations '(("/" :root "public")))))
+  (let* ((service (hearth:application "docs" :hostname "docs.example.com" :tls :off :locations '(("/" :root "public")))))
     (let ((mapped (hearth::dashboard-service service (make-hash-table) nil)))
       (fiveam:is (null (gethash "run" mapped)))
       (fiveam:is (equal "public" (gethash "target" (aref (gethash "locations" mapped) 0))))))

@@ -5,7 +5,7 @@
 (defparameter *certificate-root* #P"/etc/letsencrypt/")
 
 (defun public-services (machine)
-  (sort (remove-if-not #'service-hostname (copy-list (machine-services machine)))
+  (sort (remove-if-not #'service-hostname (copy-list (machine-applications machine)))
         #'string< :key #'service-hostname))
 
 (defun tls-services (machine)
@@ -25,7 +25,7 @@
 
 (defun routing-spec (machine)
   (when (public-services machine)
-    (list :services (loop for service in (public-services machine)
+    (list :applications (loop for service in (public-services machine)
                          collect (list :hostname (service-hostname service) :port (service-port service)
                                        :tls (service-tls service) :locations (copy-tree (service-locations service))))
           :acme-email (when (tls-services machine) (machine-acme-email machine))
@@ -54,7 +54,7 @@
               (format stream "    location ~A {~%        root ~A;~%        index index.html;~%        autoindex off;~%        disable_symlinks on;~%        location ~A { return 404; }~%    }~%"
                       (first location) (nginx-argument (namestring root)) "~ (^|/)\\."))))))
 
-(defun render-routing (machine &key (available-certificates :all) (releases (getf *apply-state* :services)))
+(defun render-routing (machine &key (available-certificates :all) (releases (getf *apply-state* :applications)))
   "Render only Hearth's Nginx fragment. Pending certificates never expose an HTTP application."
   (when (public-services machine)
     (with-output-to-string (stream)
@@ -85,7 +85,7 @@
 (defun routing-observation ()
   (let ((prior (getf *apply-state* :routing)))
     (when (or prior (probe-file *nginx-route-file*))
-      (list :spec (getf prior :spec) :pending (getf *apply-state* :routing-pending) :releases (copy-tree (getf *apply-state* :services))
+      (list :spec (getf prior :spec) :pending (getf *apply-state* :routing-pending) :releases (copy-tree (getf *apply-state* :applications))
             :configuration (when (probe-file *nginx-route-file*) (uiop:read-file-string *nginx-route-file*))
             :running (and (system-active-p "nginx.service") (unit-enabled-p "nginx.service"))
             :renewal-enabled (and (system-active-p "certbot.timer") (unit-enabled-p "certbot.timer"))

@@ -7,5 +7,5 @@
                              :outgoing '((:udp 53) (:tcp 53) (:tcp 80) (:tcp 443) (:udp 123)))
          :maintenance (maintenance :start "00:00" :end "23:59" :timezone "UTC")
          :packages '("curl" "git")
-         :services (list (service "example" :packages '("build-essential" "pkg-config" "libssl-dev")
+         :applications (list (application "example" :packages '("build-essential" "pkg-config" "libssl-dev")
                                           :build '(("make")) :run '("./bin/website") :port 8080)))

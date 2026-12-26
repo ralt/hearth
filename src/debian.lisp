@@ -27,13 +27,13 @@
     (list :name (string-trim '(#\Space #\Newline #\Return) (uiop:read-file-string #P"/etc/hostname"))
           :release (os-release-value "VERSION_CODENAME")
           :packages (sort packages #'string< :key #'first)
-          :services nil :reboot-required (not (null (probe-file #P"/run/reboot-required"))))))
+          :applications nil :reboot-required (not (null (probe-file #P"/run/reboot-required"))))))
 
 (defun normalize-installed-package (name architecture native)
   (let ((colon (position #\: name)))
     (if (and colon (equal architecture native)) (subseq name 0 colon) name)))
 
-(defun unit-argument (value)
+(defun unit-argument (value &key environment)
   "Quote a literal systemd command argument; suppress specifier/env expansion."
   (unless (and (single-line-p value) (plusp (length value)))
     (error "Unit arguments must be nonempty single-line strings."))
@@ -44,18 +44,28 @@
         (#\" (write-string "\\\"" stream))
         (#\\ (write-string "\\\\" stream))
         (#\% (write-string "%%" stream))
-        (#\$ (write-string "$$" stream))
+        (#\$ (write-string (if environment "$" "$$") stream))
         (otherwise (write-char char stream))))
     (write-char #\" stream)))
 
-(defun render-service-unit (service &key (release-root #P"/var/lib/hearth/current/"))
+(defun render-service-unit (service &key (release-root
+                                          (pathname (format nil "/srv/hearth/deployments/~A/current/"
+                                                            (service-name service)))))
   "Render a proposed unit. Never installs or starts it."
   (let ((working (if (equal "." (service-directory service)) release-root
                      (merge-pathnames (uiop:ensure-directory-pathname (service-directory service)) release-root))))
    (with-output-to-string (stream)
-    (format stream "[Unit]~%Description=Hearth application ~A~%After=network.target hearth-firewall.service~%Requires=hearth-firewall.service~%~%" (service-name service))
+    (format stream "[Unit]~%Description=Hearth application ~A~%After=network.target hearth-firewall.service~%Requires=hearth-firewall.service~%AssertPathIsMountPoint=/srv/hearth~%" (service-name service))
+    (dolist (unit (append '("hearth-data.service") (service-requires service)
+                          (mapcar (lambda (spec) (provider-unit (connection-name spec))) (service-connects-to service))))
+      (format stream "Requires=~A~%After=~A~%" unit unit))
+    (terpri stream)
     (format stream "[Service]~%Type=simple~%User=~A~%WorkingDirectory=~A~%"
             (service-user service) (unit-directory (namestring working)))
+    (format stream "ProtectSystem=strict~%ProtectHome=true~%PrivateDevices=true~%UMask=0077~%")
+    (format stream "ReadWritePaths=~A~%" (application-state-path service))
+    (loop for (key value) in (runtime-environment service) do
+      (format stream "Environment=~A~%" (unit-argument (format nil "~A=~A" key value) :environment t)))
     (format stream "ExecStart=~{~A~^ ~}~%Restart=on-failure~%RestartSec=3~%"
             (mapcar #'unit-argument
                     (cons (namestring (merge-pathnames (first (service-run service)) working))
@@ -75,9 +85,15 @@
 (defun render-units (machine output)
   (let ((directory (uiop:ensure-directory-pathname output)))
     (ensure-directories-exist directory)
-    (loop for service in (machine-services machine)
-          for path = (merge-pathnames (format nil "hearth-~A.service" (service-name service)) directory)
-          when (service-run service)
-          do (with-open-file (stream path :direction :output :if-exists :supersede)
-               (write-string (render-service-unit service) stream))
-          and collect path)))
+    (flet ((emit (filename text)
+             (let ((path (merge-pathnames filename directory)))
+               (with-open-file (stream path :direction :output :if-exists :supersede)
+                 (write-string text stream))
+               path)))
+      (append (loop for provider in (machine-services machine)
+                    collect (emit (provider-unit (provider-name provider))
+                                  (render-provider-unit provider (machine-release machine))))
+              (loop for app in (machine-applications machine)
+                    when (service-run app)
+                      collect (emit (format nil "hearth-~A.service" (service-name app))
+                                    (render-service-unit app)))))))

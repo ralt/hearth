@@ -1,6 +1,6 @@
 (defpackage :hearth
   (:use :cl)
-  (:export :machine :service :maintenance :firewall :ssh-protection :configure-machine :load-configuration :validate-machine
+  (:export :machine :application :postgresql :data-volume :s3 :maintenance :firewall :ssh-protection :configure-machine :load-configuration :validate-machine
            :make-plan :plan :plan-actions :plan-generation :plan-blockers
            :action :action-kind :action-target :action-details
            :maintenance-open-p :next-maintenance :observe-debian :read-observation

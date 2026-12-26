@@ -77,11 +77,11 @@
 (defun stage-controller ()
   (let ((archive (vm-path "controller.tar.gz")))
     (command (append (list "tar" "-czf" archive "--exclude=__pycache__")
-                      '("src" "scripts" "tools" "tests" "hearth.asd" "qlfile" "qlfile.lock" "Makefile")) :directory *root*)
-    (guest "mkdir -p /opt/hearth")
+                      '("src" "scripts" "tools" "tests" "ui" "hearth.asd" "qlfile" "qlfile.lock" "Makefile")) :directory *root*)
+    (guest "mkdir -p /opt/hearth/build")
     (command (append (ssh-arguments) '("tar -xz --no-same-owner -C /opt/hearth")) :input archive)))
 (defun vm-wait-ready (&optional revision)
-  (loop repeat 180 for status = (handler-case (guest "curl -fsS http://127.0.0.1:7474/status") (error () "")) do
+  (loop repeat 600 for status = (handler-case (guest "curl -fsS http://127.0.0.1:7474/status") (error () "")) do
     (let ((flat (format nil "~{~A~^ ~}" (cl-ppcre:split "\\s+" status))))
       (when (and (search ":PHASE :FAILED" flat) (or (not revision) (search revision flat)))
         (error "Reconciliation failed: ~A" status))
@@ -147,43 +147,56 @@
        (when (and (search "VERSION_CODENAME=trixie" after) (search "GLIBC_HEADER=2.41" after)
                   (not (search old-boot after))) (return t))
        (sleep 3)) "Upgrade did not produce a healthy rebuilt Trixie application after reboot")
-    (guest "cd /opt/hearth/examples/native-app"
-           "/usr/local/bin/hearth apply hearth.lisp --source /opt/hearth/examples/native-app")
+    (vm-wait-ready)
     (let ((state (guest "cat /var/lib/hearth/state.sexp")))
-      (assert-that (search ":VERIFIED-AFTER-REBOOT" state) "Reboot was not verified")
+      (assert-that (search ":VERIFIED-BOOT" state) "Reboot was not verified")
       (assert-that (search ":CONTROLLER-REBUILT T" state) "Controller was not rebuilt")
       (text-file (vm-path "after-state.sexp") state))
     (text-file (vm-path "after.txt") after)
-    (let ((linkage (guest "ldd /var/lib/hearth/releases/example/*/bin/website")))
+    (let ((linkage (guest "ldd /srv/hearth/deployments/example/releases/*/bin/website")))
       (assert-that (search "libcrypto.so.3" linkage) "Native shared-library linkage missing")
       (text-file (vm-path "linkage.txt") linkage)))
   (format t "~&PASS: Bookworm → Trixie, controller/application rebuilt, new boot verified, shared libraries linked.~%"))
+
+(defun deploy-native-example (release)
+  (with-temporary-directory (directory "hearth-native-upgrade")
+    (let* ((checkout (merge-pathnames "maple/" directory))
+           (ssh-command (format nil "~{~A~^ ~}" (mapcar #'hearth::shell-word (butlast (ssh-arguments)))))
+           (prefix (list "env" (concatenate 'string "GIT_SSH_COMMAND=" ssh-command) "git")))
+      (command (append prefix (list "clone" "git@127.0.0.1:maple.git" checkout)))
+      (dolist (file '("main.c" "Makefile"))
+        (uiop:copy-file (project (concatenate 'string "examples/native-app/" file)) (merge-pathnames file checkout)))
+      (text-file (merge-pathnames "hearth.lisp" checkout)
+                 (cl-ppcre:regex-replace ":release \"bookworm\""
+                                        (uiop:read-file-string (project "examples/native-app/hearth.lisp"))
+                                        (format nil ":release ~S" release)))
+      (command (list "git" "-C" checkout "add" "."))
+      (command (list "git" "-C" checkout "-c" "user.name=Hearth" "-c" "user.email=test@example.invalid"
+                     "commit" "-m" (format nil "Deploy the native probe on ~A" release)))
+      (command (append prefix (list "-C" checkout "push" "origin" "main")))
+      (string-trim '(#\Newline) (command (list "git" "-C" checkout "rev-parse" "HEAD"))))))
 
 (defun run-vm-upgrade (&key background-p resume)
   (when background-p
     (background "scripts/vm-test.lisp" (when resume '("--resume")) (vm-path "driver.log"))
     (return-from run-vm-upgrade))
   (if resume
-      (let ((state (guest "cat /var/lib/hearth/state.sexp")))
-        (verify-upgraded-vm (or (first (matches ":UPGRADE-BOOT \"([^\"]+)\"" state))
-                                (error "No recorded upgrade boot to resume"))))
+      (verify-upgraded-vm (string-trim '(#\Newline) (uiop:read-file-string (vm-path "upgrade-boot"))))
       (progn
         (assert-that (search "VERSION_CODENAME=bookworm" (guest "cat /etc/os-release")) "Use a fresh Bookworm test disk")
         (stage-controller)
-        (let ((archive (vm-path "example.tar.gz")))
-          (command (list "tar" "-czf" archive "--exclude=bin" "--exclude=.git" "examples/native-app") :directory *root*)
-          (command (append (ssh-arguments) '("tar -xz --no-same-owner -C /opt/hearth")) :input archive))
         (guest "export DEBIAN_FRONTEND=noninteractive" "apt-get update"
                "apt-get install -y --no-install-recommends sbcl curl git ca-certificates build-essential libssl-dev make"
                "cd /opt/hearth" "make build > build/initial-build.log 2>&1"
-               "cd /opt/hearth/examples/native-app" "git init -b main" "git add ."
-               "git -c user.name=Hearth -c user.email=test@example.invalid commit --allow-empty -m 'Describe Bookworm'"
-               "/opt/hearth/build/hearth apply hearth.lisp --source /opt/hearth/examples/native-app")
+               "systemd-run --no-block --unit=hearth-vm-bootstrap /opt/hearth/build/hearth bootstrap --name Maple")
+        (vm-wait-ready)
+        (vm-wait-ready (deploy-native-example "bookworm"))
         (let ((before (guest "curl -fsS http://127.0.0.1:8080/"))
               (boot (string-trim '(#\Newline) (guest "cat /proc/sys/kernel/random/boot_id"))))
           (assert-that (search "GLIBC_HEADER=2.36" before) "Initial application was not built on Bookworm")
           (text-file (vm-path "before.txt") before)
           (text-file (vm-path "before-state.sexp") (guest "cat /var/lib/hearth/state.sexp"))
+          (text-file (vm-path "upgrade-boot") boot)
           (format t "~&Bookworm service healthy; changing the desired Debian release to Trixie.~%") (finish-output)
-          (vm-script (format nil "cd /opt/hearth/examples/native-app~%sed -i 's/:release \"bookworm\"/:release \"trixie\"/' hearth.lisp~%git -c user.name=Hearth -c user.email=test@example.invalid commit -am 'Move the whole machine to Trixie'~%/opt/hearth/build/hearth apply hearth.lisp --source /opt/hearth/examples/native-app > /opt/hearth/build/upgrade.log 2>&1~%") :check nil)
+          (deploy-native-example "trixie")
           (verify-upgraded-vm boot)))))

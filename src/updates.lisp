@@ -90,7 +90,7 @@
          (status (getf operation :status))
          (window (when machine (machine-maintenance machine)))
          (reboot (or (probe-file #P"/run/reboot-required")
-                     (and (getf journal :reboot-after-upgrade)
+                     (and (getf journal :offline-pending)
                           (equal (getf journal :upgrade-boot) (string-trim '(#\Newline) (proc-text #P"/proc/sys/kernel/random/boot_id")))))))
     (json-object "cache" observation "lastCheck" (unix-time-or-nil last-check)
                  "lastIndexRefresh" (unix-time-or-nil (getf journal :last-index-refresh))

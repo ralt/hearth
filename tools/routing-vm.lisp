@@ -38,7 +38,7 @@
     (guest "curl -fsS --cacert /opt/hearth-pebble/ca.pem https://localhost:15000/roots/0 > /opt/hearth-pebble/issuer.pem")))
 
 (defun routing-fixture (hostname &optional (tls :automatic))
-  (format nil "(in-package :hearth-user)~%(machine :release \"trixie\" :acme-email \"test@example.com\" :acme-directory \"https://localhost:14000/dir\"~% :firewall (firewall :incoming '((:tcp 22)~A) :outgoing '((:udp 53) (:tcp 53) (:tcp 80) (:tcp 443) (:udp 123)))~% :maintenance (maintenance :start \"00:00\" :end \"23:59\" :timezone \"UTC\")~% :packages '(\"curl\" \"git\")~% :services (list (service \"example\" :packages '(\"build-essential\" \"pkg-config\" \"libssl-dev\") :build '((\"make\")) :run '(\"./bin/website\") :port 8080~A)))~%"
+  (format nil "(in-package :hearth-user)~%(machine :release \"trixie\" :acme-email \"test@example.com\" :acme-directory \"https://localhost:14000/dir\"~% :firewall (firewall :incoming '((:tcp 22)~A) :outgoing '((:udp 53) (:tcp 53) (:tcp 80) (:tcp 443) (:udp 123)))~% :maintenance (maintenance :start \"00:00\" :end \"23:59\" :timezone \"UTC\")~% :packages '(\"curl\" \"git\")~% :applications (list (application \"example\" :packages '(\"build-essential\" \"pkg-config\" \"libssl-dev\") :build '((\"make\")) :run '(\"./bin/website\") :port 8080~A)))~%"
           (if hostname " (:tcp 80) (:tcp 443)" "")
           (if hostname (format nil " :hostname ~S :tls ~S" hostname tls) "")))
 

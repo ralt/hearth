@@ -33,7 +33,7 @@
 
 (defun dashboard-runtime ()
   "Observe systemd once per collection interval, never once per browser tab."
-  (let* ((services (when *configuration* (remove-if-not #'service-run (machine-services *configuration*))))
+  (let* ((services (when *configuration* (remove-if-not #'service-run (machine-applications *configuration*))))
          (public (and *configuration* (public-services *configuration*)))
          (now (get-internal-real-time))
          (seconds (when *dashboard-runtime-time* (/ (- now *dashboard-runtime-time*) (float internal-time-units-per-second))))
@@ -72,7 +72,7 @@
 
 (defun dashboard-service (service runtime journal)
   (let* ((name (service-name service))
-         (prior (find name (getf journal :services) :key (lambda (record) (getf record :name)) :test #'equal))
+         (prior (find name (getf journal :applications) :key (lambda (record) (getf record :name)) :test #'equal))
          (observed (gethash name runtime)))
     (json-object "name" name "user" (service-user service) "directory" (service-directory service)
                  "packages" (json-array (service-packages service))
@@ -80,7 +80,10 @@
                  "run" (when (service-run service) (json-array (service-run service)))
                  "port" (service-port service) "hostname" (service-hostname service)
                  "tls" (string-downcase (symbol-name (service-tls service)))
-                 "stateDirectory" (service-state-directory service)
+                 "stateDirectory" (application-state-path service)
+                 "requires" (json-array (service-requires service))
+                 "connectsTo" (json-array (mapcar #'connection-name (service-connects-to service)))
+                 "environment" (json-array (mapcar #'first (runtime-environment service)))
                  "locations" (json-array (loop for (path kind target) in (service-locations service)
                                                collect (json-object "path" path "kind" (string-downcase (symbol-name kind))
                                                                     "target" (if (eq kind :proxy) :true target))))
@@ -100,7 +103,11 @@
     (let ((window (machine-maintenance machine)) (protection (machine-ssh-protection machine)))
       (json-object "name" (machine-name machine) "release" (machine-release machine)
                    "packages" (json-array (machine-packages machine))
-                   "services" (json-array (mapcar (lambda (service) (dashboard-service service runtime journal)) (machine-services machine)))
+                   "services" (json-array (loop for db in (machine-services machine)
+                                                collect (json-object "name" (provider-name db) "type" "postgresql"
+                                                                     "databases" (json-array (postgresql-databases db))
+                                                                     "users" (json-array (postgresql-users db)))))
+                   "applications" (json-array (mapcar (lambda (service) (dashboard-service service runtime journal)) (machine-applications machine)))
                    "administrators" (json-array (machine-administrators machine))
                    "maintenance" (json-object "start" (maintenance-start window) "end" (maintenance-end window)
                                               "timezone" (maintenance-timezone window)

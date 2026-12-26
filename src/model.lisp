@@ -11,7 +11,7 @@
   (%maintenance :start start :end end :timezone timezone))
 
 (defstruct (service (:constructor %service))
-  name user packages build run port hostname (tls :automatic) state-directory (directory ".") locations)
+  name user packages environment requires connects-to bindings build run port hostname (tls :automatic) (directory ".") locations)
 
 (defstruct (firewall (:constructor %firewall)) incoming outgoing)
 
@@ -82,9 +82,92 @@
   (or (null (service-locations service))
       (some (lambda (location) (getf (rest location) :proxy)) (service-locations service))))
 
-(defun service (name &key user packages build run port hostname (tls :automatic) state-directory (directory ".") locations)
-  (unless (simple-name-p name) (error "Invalid service name: ~S" name))
-  (unless (simple-name-p (or user name)) (error "Invalid service user: ~S" user))
+(defun safe-token-p (s extra)
+  (and (stringp s) (plusp (length s))
+       (every (lambda (c) (or (find c extra)
+                              (find c "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"))) s)))
+
+(defun s3 (&key bucket (prefix "") (interval "1h") (retain 7))
+  (unless (and (safe-token-p bucket ".-") (alphanumericp (char bucket 0))
+               (stringp prefix) (not (uiop:string-prefix-p "/" prefix))
+               (not (intersection '("." "..") (uiop:split-string prefix :separator '(#\/)) :test #'equal))
+               (or (equal prefix "") (and (safe-token-p prefix "._-/") (uiop:string-suffix-p prefix "/")))
+               (typep retain '(integer 1 10000)) (stringp interval)
+               (<= 2 (length interval) 6)
+               (find (char interval (1- (length interval))) "mhd")
+               (every #'digit-char-p (subseq interval 0 (1- (length interval))))
+               (plusp (parse-integer interval :junk-allowed t)))
+    (error "Supply an S3 bucket, optional prefix ending in /, positive retention and interval in m, h or d."))
+  (list :bucket bucket :prefix prefix :interval interval :retain retain))
+
+(defun data-volume (&key device (size-gib 8 size-p) backup)
+  (when device
+    (unless (and (not size-p) (safe-token-p device "/._-") (uiop:string-prefix-p "/dev/" device)
+                 (not (intersection '("" "." "..") (uiop:split-string (subseq device 5) :separator '(#\/)) :test #'equal)))
+      (error "Supply a /dev/ path or :size-gib.")))
+  (unless (and (typep size-gib '(integer 1 65536)) (or (null backup) (equal backup (apply #'s3 backup))))
+    (error "Invalid data volume."))
+  (append (if device (list :device device) (list :size-gib size-gib)) (list :backup backup)))
+
+(defun volume-source (volume)
+  (or (getf volume :device) (princ-to-string (getf volume :size-gib))))
+
+(defstruct (provider (:constructor nil)) name)
+(defstruct (postgresql (:include provider) (:constructor %postgresql)) databases users)
+
+(defun postgresql (name &key databases users)
+  (unless (and (simple-name-p name) (<= (length name) 31)
+               (loop for names in (list databases users)
+                     always (and names (= (length names) (length (remove-duplicates names :test #'equal)))
+                                 (every (lambda (s) (and (simple-name-p s) (<= (length s) 31)
+                                                        (not (member s '("postgres" "root" "git" "template0" "template1" "public")
+                                                                     :test #'equal)))) names))))
+    (error "Declare distinct non-reserved PostgreSQL database and user names."))
+  (%postgresql :name name :databases databases :users users))
+
+(defgeneric provider-data (provider))
+(defgeneric render-provider-unit (provider release))
+(defgeneric provider-packages (provider release))
+(defgeneric provider-environment (provider app &rest options))
+(defgeneric provision (provider machine))
+(defgeneric provider-healthy-p (provider))
+
+(defmethod provider-data ((db postgresql))
+  (list :type :postgresql :name (provider-name db) :databases (postgresql-databases db) :users (postgresql-users db)))
+
+(defun pg-version (release) (if (equal release "trixie") "17" "15"))
+
+(defmethod provider-packages ((db postgresql) release)
+  (list (format nil "postgresql-~A" (pg-version release))))
+
+(defun provider-unit (name) (format nil "hearth-provider-~A.service" name))
+(defun connection-name (spec) (if (stringp spec) spec (first spec)))
+
+(defmethod provider-environment ((db postgresql) app &key (database (service-name app)) (user (service-user app)))
+  (unless (and (member database (postgresql-databases db) :test #'equal)
+               (member user (postgresql-users db) :test #'equal) (equal user (service-user app)))
+    (error "PostgreSQL requires a declared database and a role matching the application user."))
+  (list (list "PGHOST" (format nil "/run/hearth-~A" (provider-name db)))
+        (list "PGDATABASE" database) (list "PGUSER" user) (list "PGPORT" "5432")))
+
+(defun validate-environment (environment)
+  (let ((seen nil))
+    (loop for (key value . extra) in environment do
+      (unless (and (safe-token-p key "_") (not (digit-char-p (char key 0)))
+                   (not extra) (single-line-p value) (not (member key seen :test #'equal)))
+        (error "Use distinct (NAME VALUE) environment pairs with single-line values."))
+      (push key seen))))
+
+(defun application-state-path (app)
+  (format nil "/srv/hearth/applications/~A" (service-name app)))
+
+(defun runtime-environment (app)
+  (append (service-environment app) (service-bindings app)
+          (list (list "HEARTH_DATA" (application-state-path app)))))
+
+(defun application (name &key user packages environment requires connects-to build run port hostname (tls :automatic) (directory ".") locations)
+  (unless (and (simple-name-p name) (<= (length name) 63)) (error "Invalid application name: ~S" name))
+  (unless (and (simple-name-p (or user name)) (<= (length (or user name)) 32)) (error "Invalid service user: ~S" user))
   (when (equal (or user name) "git") (error "The git account is reserved for repository transport."))
   (unless (and (single-line-p directory) (plusp (length directory))
                (not (uiop:absolute-pathname-p directory))
@@ -113,33 +196,58 @@
   (when (and locations (not hostname)) (error "Web locations require a hostname."))
   (when (and hostname (not port) (or (null locations) (some (lambda (location) (eq :proxy (second location))) locations)))
     (error "A proxy location requires a loopback HTTP port."))
-  (when state-directory
-    (unless (and (single-line-p state-directory)
-                 (uiop:absolute-pathname-p state-directory)
-                 (not (member :up (pathname-directory state-directory))))
-      (error "State directory must be an absolute path without parent traversal.")))
+  (when (or (member (or user name) '("root" "postgres") :test #'equal)
+            (member name '("firewall" "backup" "data" "offline-upgrade") :test #'equal)
+            (uiop:string-prefix-p "provider-" name))
+    (error "Reserved application name or account."))
+  (validate-environment environment)
+  (unless (every (lambda (unit) (and (safe-token-p unit "@_.-") (alphanumericp (char unit 0))
+                                     (uiop:string-suffix-p unit ".service"))) requires)
+    (error "Dependencies must be systemd service unit names."))
+  (when (and (null run) (or environment connects-to requires))
+    (error "Runtime settings require :run."))
   (%service :name name :user (or user name) :packages packages :build build
-            :run run :port port :hostname hostname :tls tls :state-directory state-directory :directory directory :locations locations))
+            :environment (copy-tree environment) :requires requires :connects-to connects-to
+            :run run :port port :hostname hostname :tls tls :directory directory :locations locations))
 
 (defstruct (machine (:constructor %machine))
-  name release packages services maintenance administrators acme-email firewall ssh-protection
+  name release packages applications services data-volume keep-releases maintenance administrators acme-email firewall ssh-protection
   (acme-directory "https://acme-v02.api.letsencrypt.org/directory"))
 
-(defun machine (&key name (release "trixie") packages services
-                     (maintenance (maintenance)) (administrators nil administrators-supplied-p) acme-email
+(defun machine (&key name (release "trixie") packages services applications
+                     (data-volume (data-volume)) (keep-releases 3) (maintenance (maintenance)) (administrators nil administrators-supplied-p) acme-email
                      (firewall (firewall))
                      (ssh-protection (ssh-protection))
                      (acme-directory "https://acme-v02.api.letsencrypt.org/directory"))
   (when (and administrators-supplied-p (null administrators))
     (error "Declare at least one administrator; an empty list would revoke all SSH access."))
   (validate-machine
-   (%machine :name name :release release :packages packages :services services
+   (%machine :name name :release release :packages packages :applications (mapcar #'copy-service applications)
+             :services services :data-volume data-volume :keep-releases keep-releases
              :maintenance maintenance :administrators administrators :acme-email acme-email :firewall firewall
              :ssh-protection ssh-protection
              :acme-directory acme-directory)))
 
 (defun validate-machine (machine)
   (unless (typep machine 'machine) (error "Configuration must return a MACHINE."))
+  (unless (and (equal (machine-data-volume machine) (apply #'data-volume (machine-data-volume machine)))
+               (typep (machine-keep-releases machine) '(integer 1 1000)))
+    (error "Invalid volume or release retention."))
+  (unless (every #'provider-p (machine-services machine))
+    (error "Use :applications for application code. :services accepts infrastructure providers."))
+  (let ((users (mapcar #'service-user (machine-applications machine))))
+    (unless (= (length users) (length (remove-duplicates users :test #'equal)))
+      (error "Each application requires a dedicated system account.")))
+  (let* ((providers (machine-services machine)) (names (mapcar #'provider-name providers)))
+    (unless (= (length names) (length (remove-duplicates names :test #'equal)))
+      (error "Duplicate infrastructure service."))
+    (dolist (app (machine-applications machine))
+      (setf (service-bindings app)
+            (loop for spec in (service-connects-to app)
+                  for provider = (find (connection-name spec) providers :key #'provider-name :test #'equal)
+                  unless provider do (error "Unknown connection for ~A." (service-name app))
+                  append (apply #'provider-environment provider app (when (listp spec) (rest spec)))))
+      (validate-environment (runtime-environment app))))
   (when (machine-name machine) (validate-machine-name (machine-name machine)))
   (unless (member (machine-release machine) '("bookworm" "trixie") :test #'equal)
     (error "This prototype recognizes Debian bookworm and trixie."))
@@ -156,15 +264,15 @@
                (notany (lambda (c) (find c '(#\Space #\Tab))) (machine-acme-directory machine)))
     (error "The ACME directory must be an HTTPS URL."))
   (when (some (lambda (service) (and (service-hostname service) (eq :automatic (service-tls service))))
-              (machine-services machine))
+              (machine-applications machine))
     (let ((email (machine-acme-email machine)))
       (unless (and (single-line-p email) (position #\@ email)
                    (notany (lambda (c) (find c '(#\Space #\Tab))) email))
         (error "Automatic HTTPS requires the machine's :acme-email contact address."))))
   (let ((names (make-hash-table :test 'equal)) (ports (make-hash-table))
         (hosts (make-hash-table :test 'equal))
-        (public (some #'service-hostname (machine-services machine))))
-    (dolist (service (machine-services machine))
+        (public (some #'service-hostname (machine-applications machine))))
+    (dolist (service (machine-applications machine))
       (unless (typep service 'service) (error "Invalid service: ~S" service))
       (when (gethash (service-name service) names)
         (error "Duplicate service: ~A" (service-name service)))
@@ -209,9 +317,11 @@
 (defun service-data (service)
   (list :name (service-name service) :user (service-user service)
         :packages (sort (copy-list (service-packages service)) #'string<)
+        :environment (runtime-environment service) :requires (service-requires service)
+        :connects-to (service-connects-to service)
         :build (service-build service) :run (service-run service)
         :port (service-port service) :hostname (service-hostname service) :tls (service-tls service)
-        :state-directory (service-state-directory service) :directory (service-directory service) :locations (copy-tree (service-locations service))))
+        :data-path (application-state-path service) :directory (service-directory service) :locations (copy-tree (service-locations service))))
 
 (defun process-data (configuration)
   "Routing changes do not change a native application's build or systemd unit."
@@ -222,8 +332,10 @@
   (let ((window (machine-maintenance machine)))
     (list :name (machine-name machine) :release (machine-release machine)
           :packages (sort (copy-list (machine-packages machine)) #'string<)
-          :services (mapcar #'service-data
-                            (sort (copy-list (machine-services machine)) #'string< :key #'service-name))
+          :data-volume (machine-data-volume machine) :keep-releases (machine-keep-releases machine)
+          :services (mapcar #'provider-data (machine-services machine))
+          :applications (mapcar #'service-data
+                            (sort (copy-list (machine-applications machine)) #'string< :key #'service-name))
           :maintenance (list :start (maintenance-start window) :end (maintenance-end window)
                              :timezone (maintenance-timezone window))
           :administrators (sort (copy-list (machine-administrators machine)) #'string<)

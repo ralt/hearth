@@ -11,6 +11,7 @@
                (:file "src/debian")
                (:file "src/git")
                (:file "src/apply")
+               (:file "src/infrastructure")
                (:file "src/static")
                (:file "src/firewall")
                (:file "src/protection")

@@ -9,11 +9,10 @@
  :release "trixie"
  :packages '("ca-certificates" "git")
  :maintenance (maintenance :start "04:00" :end "05:00" :timezone "Europe/Paris")
- :services
- (list (service "website"
+ :applications
+ (list (application "website"
                 :packages '("build-essential" "pkg-config" "libssl-dev")
                 :build '(("make"))
                 :run '("./bin/website" "--port" "8080")
                 :port 8080
-                :hostname "example.com"
-                :state-directory "/var/lib/website")))
+                :hostname "example.com")))
