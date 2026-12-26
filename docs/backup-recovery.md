@@ -52,8 +52,8 @@ Use one prefix per machine. Intervals use minutes, hours or days (m, h, d).
 The timer runs after activation and waits the interval after each job. Supply
 credentials through the instance role or a root-only `/etc/hearth/backup.env`
 with AWS_DEFAULT_REGION, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY. For
-compatible stores set HEARTH_S3_ENDPOINT to the HTTPS endpoint. Permit the
-destination port in the firewall. Grant list, upload, read, multipart abort
+compatible stores set HEARTH_S3_ENDPOINT to the HTTPS endpoint. The backup service runs as root and needs no
+extra outgoing firewall rule. Grant list, upload, read, multipart abort
 and retention delete permissions scoped to the backup location.
 
 ```sh

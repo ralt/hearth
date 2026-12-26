@@ -18,6 +18,8 @@
       (let ((input (eq direction :incoming)))
         (format stream "    chain ~A {~%        type filter hook ~A priority -10; policy drop;~%        ct state established,related accept~%        ct state invalid drop~%        ~A lo accept~%"
                 (if input "input" "output") (if input "input" "output") (if input "iifname" "oifname"))
+        (unless input
+          (format stream "        meta skuid 0 accept~%"))
         ;; Error messages and link-local control are not public application
         ;; listeners. Preserve PMTU, IPv6 neighbor discovery, and DHCP leases.
         (format stream "        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept~%        meta l4proto ipv6-icmp icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept~%        ip6 hoplimit 255 icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept~%")

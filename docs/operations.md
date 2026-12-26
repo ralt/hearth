@@ -29,7 +29,7 @@ enables the persistent `hearth.service`. Repeating it preserves application
 services and existing root SSH access. The name appears in the operations view.
 
 Bootstrap commits an initial `hearth.lisp` with explicit network openings and
-enables default-deny incoming/outgoing firewall policy, key-only SSH, and
+enables default-deny inbound and non-root outbound firewall rules, key-only SSH, and
 Fail2ban. See [network and SSH protection](security.md) before changing openings.
 
 The repository is `/srv/hearth/repository.git`, linked from the controller state directory and owned by a dedicated `git`

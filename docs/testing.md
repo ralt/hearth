@@ -100,7 +100,8 @@ removed from active use afterward; the original machine configuration is
 restored through Git.
 
 The security suite creates a separate network namespace with live TCP listeners
-on both sides of a veth link. It checks IPv4 and IPv6 incoming/outgoing denial,
+on both sides of a veth link. It checks IPv4 and IPv6 inbound and non-root outbound denial,
+root outbound access,
 explicit Git openings, closing the same ports again, and key-only SSH. Real
 failed SSH logins from the namespace trigger a Fail2ban ban. A firewall drift
 repair must preserve that separate ban table. After a real VM reboot, live

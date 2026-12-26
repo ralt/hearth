@@ -27,9 +27,9 @@
          "ip netns del hearth-probe 2>/dev/null || true"
          "ip link del hth-host 2>/dev/null || true"))
 
-(defun network-probe (incoming ipv6)
+(defun network-probe (incoming ipv6 &key root)
   (guest (format nil "~A sh -c ~A"
-                 (if incoming "ip netns exec hearth-probe" "")
+                 (cond (incoming "ip netns exec hearth-probe") (root "") (t "runuser -u nobody --"))
                  (hearth::shell-word
                   (format nil "printf hearth-probe | timeout 4 socat -t 1 - ~A:~A:~D,connect-timeout=2 2>/dev/null || true"
                           (if ipv6 "TCP6" "TCP4")
@@ -61,6 +61,8 @@
              (format t "~&Testing default-deny against real IPv4 and IPv6 listeners in both directions.~%") (finish-output)
              (dolist (incoming '(t nil))
                (dolist (ipv6 '(nil t)) (fiveam:is (equal "" (network-probe incoming ipv6)))))
+             (dolist (ipv6 '(nil t))
+               (fiveam:is (equal "hearth-probe" (network-probe nil ipv6 :root t))))
              (vm-wait-ready (push-vm-configuration checkout (network-fixture t) "Explicitly allow the probe ports"))
              (dolist (incoming '(t nil))
                (dolist (ipv6 '(nil t)) (fiveam:is (equal "hearth-probe" (network-probe incoming ipv6)))))

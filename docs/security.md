@@ -1,7 +1,7 @@
 # Network and SSH protection
 
 Hearth manages a dedicated VM for trusted administrators. Its firewall denies
-new incoming connections, outgoing connections, and forwarding by default,
+new incoming connections, non-root outgoing connections, and forwarding by default,
 for IPv4 and IPv6. Openings belong in the machine's Git configuration:
 
 ```lisp
@@ -14,8 +14,13 @@ for IPv4 and IPv6. Openings belong in the machine's Git configuration:
  )
 ```
 
-Each pair names a transport protocol and destination port. These rules apply
-to the whole VM and both address families. Outgoing DNS, HTTP/HTTPS package
+Hearth permits outbound traffic from all sockets owned by UID 0. This lets
+the backup service reach an S3 endpoint on any port without giving that
+access to applications. Incoming and forwarded traffic have no root exemption.
+
+Each pair names a transport protocol and destination port. Outgoing rules
+cover all non-root users, including applications, builds and helpers such
+as `_apt`. Outgoing DNS, HTTP/HTTPS package
 downloads, and NTP are explicit in this example. Builds using another registry
 or protocol need the corresponding outgoing opening. Allowed ports are not
 restricted to particular remote hosts. This is a host firewall, not isolation

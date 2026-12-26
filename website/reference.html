@@ -35,7 +35,7 @@
 <tr><td><code>:services</code></td><td>Named infrastructure providers. See <a href="#postgres">PostgreSQL</a>.</td></tr>
 <tr><td><code>:applications</code></td><td>List of application objects, default empty. Names, HTTP ports, and public hostnames must be unique.</td></tr>
 <tr><td><code>:administrators</code></td><td>List of complete SSH public-key entries, imported by bootstrap. Manages root and Git access together. An explicitly empty list is rejected.</td></tr>
-<tr><td><code>:firewall</code></td><td>A <code>firewall</code> object. Default denies new incoming and outgoing connections; openings are explicit.</td></tr>
+<tr><td><code>:firewall</code></td><td>A <code>firewall</code> object. Default denies new incoming and non-root outgoing connections. Openings are explicit.</td></tr>
 <tr><td><code>:maintenance</code></td><td>A <code>maintenance</code> object. Default 04:00–05:00 Europe/Paris.</td></tr>
 <tr><td><code>:ssh-protection</code></td><td>An <code>ssh-protection</code> object; default five failures in 600 seconds, then a 3,600-second ban.</td></tr>
 <tr><td><code>:acme-email</code></td><td>Contact address required when any public service uses automatic HTTPS.</td></tr>
@@ -105,7 +105,7 @@
 :ssh-protection (ssh-protection :max-retries 5
                                  :find-time 600
                                  :ban-time 3600)</code></pre>
-<p>Each opening is a protocol and destination port, applying to both IPv4 and IPv6. This example allows SSH and public web traffic in, and DNS, package downloads, and NTP out. Use your actual SSH port. Reconciliation rejects changes that close every configured SSH port. Forwarding is denied. Established replies, loopback, and essential DHCP/ICMP network control remain available.</p><p>Applications share the host policy. Allowed destination ports are not restricted to particular remote hosts. Adding a hostname never opens ports implicitly. SSH requires keys; Debian’s Fail2ban supplies the configured retry and ban policy. Durations are seconds.</p></section>
+<p>Each opening is a protocol and destination port, applying to both IPv4 and IPv6. This example allows SSH and public web traffic in, and DNS, package downloads, and NTP out. Use your actual SSH port. Reconciliation rejects changes that close every configured SSH port. Forwarding is denied. Established replies, loopback, and essential DHCP/ICMP network control remain available.</p><p>Root-owned sockets can connect out on any port, so backups need no extra opening. Outgoing rules apply to all other users, including applications and builds. Allowed destination ports are not restricted to particular remote hosts. Adding a hostname never opens ports implicitly. SSH requires keys; Debian’s Fail2ban supplies the configured retry and ban policy. Durations are seconds.</p></section>
 <section id="maintenance" class="reference-section"><p class="eyebrow">WHEN THE HOUSE IS QUIET</p><h2>Maintenance.</h2>
 <pre class="install-code"><code>:maintenance (maintenance :start "04:00" :end "05:00"
                            :timezone "Europe/Paris")</code></pre>
