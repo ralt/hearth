@@ -60,6 +60,12 @@
           (write-text-file *ssh-jail-file* (render-ssh-jail policy (ssh-listening-ports)))
           (host-command '("fail2ban-client" "--test"))
           (host-command '("systemctl" "enable" "--now" "fail2ban.service"))
+          ;; Bookworm starts the daemon asynchronously. Keep the journal
+          ;; backend configuration in place while it reads the jail.
+          (unless (loop repeat 50
+                        when (zerop (host-command '("fail2ban-client" "ping") :check nil)) return t
+                        do (sleep .2))
+            (error "Fail2ban did not become ready."))
           (host-command '("fail2ban-client" "reload" "sshd"))
           (unless (loop repeat 10
                         when (not (ssh-protection-needed-p policy (ssh-protection-observation))) return t
