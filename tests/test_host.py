@@ -76,6 +76,29 @@ class HostTests(unittest.TestCase):
             self.assertFalse(release.exists())
             self.assertEqual((base / "current").resolve().name, "a" * 64)
 
+    def test_live_install_guard(self):
+        inventory = "libdemo installed\nremoved config-files\n"
+        for name in ("new", "removed", "libdemo"):
+            with self.subTest(package=name), patch("sys.stdin", io.StringIO("/tmp/pkg.deb\n")), patch(
+                    "subprocess.check_output", side_effect=[inventory, name + "\n"]):
+                if name == "libdemo":
+                    with self.assertRaisesRegex(SystemExit, "offline boot"):
+                        offline.guard()
+                else:
+                    offline.guard()
+
+    def test_successful_transaction_uses_only_cached_packages(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(
+                offline, TRIGGER=Path(tmp)/"trigger", PLAN=Path(tmp)/"plan", RESULT=Path(tmp)/"result"):
+            offline.TRIGGER.symlink_to(offline.STATE)
+            offline.PLAN.write_text('[["upgrade"], ["Inst pkg"]]')
+            with patch("offline.changes", return_value=["Inst pkg"]), patch("subprocess.run") as run:
+                offline.apply()
+                run.assert_called_once_with(offline.APT + ["--no-download", "upgrade"], check=True)
+            self.assertFalse(offline.TRIGGER.is_symlink())
+            self.assertFalse(offline.PLAN.exists())
+            self.assertEqual(offline.RESULT.read_text(), "success")
+
     def test_foreign_offline_trigger_is_untouched(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(offline, "TRIGGER", Path(tmp) / "trigger"):
             offline.TRIGGER.symlink_to("/another/updater")
