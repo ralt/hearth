@@ -1,5 +1,8 @@
 # Debian packages and the APT repository
 
+The published 0.4.2 package predates the new volume layout. Do not publish a
+new build under that version or install it over the old repository layout.
+
 Hearth's first package targets Debian 13 (Trixie), amd64. Build it on Debian 13
 so its dynamic libraries and declared package dependencies match the target.
 
@@ -21,9 +24,9 @@ alone does not take over a machine: the administrator explicitly runs
 
 On upgrade, the package stops an active controller before replacing its saved
 image, so an old controller cannot rebuild itself over the new executable.
-Application units keep running. From an administrator SSH session, run
-`apt update`, `apt upgrade`, then `hearth bootstrap` to resume management with
-the existing name. The package rejects upgrading itself from inside
+For the source preview, stage Debian updates through Hearth's offline
+transaction. On a fresh machine, bootstrap from the new binary to install
+the embedded volume, backup and offline helpers. The package rejects upgrading itself from inside
 `hearth.service`, where stopping the service would interrupt APT itself.
 
 `make repository` downloads checksum-pinned `ralt/repogen` 1.0.4 and generates

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#183c34"><meta name="description" content="Local development with Hearth, Git and Debian."><title>Local development · Hearth</title><link rel="icon" href="assets/hearth.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css"></head>
+<body><a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header shell"><a class="brand" href="index.html" aria-label="Hearth home"><img src="assets/hearth.svg" alt="" width="34" height="38">hearth<span class="brand-period">.</span></a><nav aria-label="Main navigation"><a href="idea.html">The idea</a><a href="debian.html">Why Debian</a><a href="project.html">The project</a><a href="install.html">Install</a><a href="reference.html">Reference</a><a href="local.html" aria-current="page">Local dev</a><a href="backups.html">Backups</a></nav><a class="nav-cta" href="https://github.com/ralt/hearth">View on GitHub</a></header>
+<main id="main" class="shell reference">
+<section class="project-hero"><p class="eyebrow">LOCAL DEVELOPMENT · SOURCE PREVIEW</p><h1>Your machine.<br>On <em>your desk.</em></h1><p class="large-copy">Try an uncommitted change on Debian. Start with empty storage or a private copy of your application data and PostgreSQL databases.</p><p class="project-note">For Linux x86-64. Use the <a href="install.html">source build</a>. These commands are newer than the published 0.4.2 package.</p></section>
+<section class="reference-section"><p class="eyebrow">01 / PREPARE</p><h2>Boot a working tree.</h2><p>Install QEMU and the local tools on your Debian workstation. Put the new Hearth binary on your path. From the Git root containing <code>hearth.lisp</code>, run Hearth as your regular user.</p>
+<pre class="install-code"><code>sudo apt install python3 python3-boto3 qemu-system-x86 qemu-utils \
+  cloud-image-utils genisoimage openssh-client git curl
+hearth local up
+hearth local ssh</code></pre><p>The first boot downloads and checks a Debian cloud image. Hearth copies tracked files and non-ignored untracked files, installs packages, then reboots with restricted networking before building and running your applications. Vendor dependencies needed during the build. The guest has its own SSH key.</p></section>
+<section class="reference-section"><p class="eyebrow">02 / INSPECT</p><h2>Check the guest.</h2><p>Inside the VM, use the same commands as on your server. Substitute your application name.</p><pre class="install-code"><code>hearth verify /root/source/hearth.lisp
+journalctl -u hearth-website -n 50
+ls /srv/hearth/applications/website
+exit</code></pre><p>The VM retains its disks across <code>hearth local down</code> and <code>hearth local up</code>. To discard this VM and its local data, run <code>hearth local destroy</code>. Each new VM gets a point-in-time copy of the source.</p></section>
+<section class="reference-section"><p class="eyebrow">03 / REHEARSE</p><h2>Try real data.</h2><p>Choose an empty VM directory and a read-only AWS profile. Run one of these commands, depending on which code you want to test.</p>
+<pre class="install-code"><code>export AWS_PROFILE=hearth-restore
+export HEARTH_S3_URI=s3://my-backups/maple/
+
+# Recover the last successful deployment
+hearth local up --backup latest
+
+# Or pair your current code with restored data
+hearth local up --backup latest --source .</code></pre>
+<p>Only use trusted backups. The guest evaluates configuration during online provisioning. Local mode disables backups and public certificate requests. Production data remains sensitive on your workstation.</p><p><a class="text-link" href="backups.html">Configure a backup</a> · <a href="https://github.com/ralt/hearth/blob/main/docs/local-development.md">Ports, disk locations and troubleshooting</a></p></section>
+</main><footer class="site-footer shell project-footer"><a class="brand" href="index.html"><img src="assets/hearth.svg" alt="" width="28" height="32">hearth<span class="brand-period">.</span></a><p>Independent by design. Debian at heart.</p><a href="install.html">Find your way home.</a></footer></body></html>

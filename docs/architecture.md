@@ -1,5 +1,8 @@
 # Architecture
 
+See the [reproducibility design](reproducibility.md) for the design of
+applications, storage, local development and offline upgrades.
+
 Hearth manages one dedicated Debian VM, independently of a central control
 plane. Its repository is hosted on that VM. OpenSSH and Git supply transport
 and storage; Debian supplies packages and shared libraries; systemd supervises
@@ -15,10 +18,10 @@ demand.
 
 ## Model before transport
 
-A machine contains a name, target Debian release, packages, services, maintenance
-policy, and administrator public keys. A service contains a user, build
+A machine contains a name, target Debian release, packages, applications, infrastructure services, storage, maintenance
+policy, and administrator public keys. An application contains a user, build
 commands, runtime command, required packages, working directory, optional HTTP
-port/hostname and web locations, and persistent directory. Static-only sites
+port/hostname and web locations, and managed connections. Static-only sites
 have a built release and Nginx route without an application process or unit.
 
 A plan contains a generation fingerprint, ordered actions, and blockers.
@@ -56,7 +59,12 @@ The build runs as that account, then the finished release becomes root-owned.
 The application remains an ordinary native process. There are no containers or
 private system-library stores.
 
-Removing a service stops and disables it. It does not delete release artifacts
+Each application owns its entire directory in `/srv/hearth/applications`.
+Releases and activation links live separately in `/srv/hearth/deployments`.
+An LVM snapshot includes both trees, the bare repository and managed service
+data. See [backup and recovery](backup-recovery.md).
+
+Removing an application stops and disables it. It does not delete release artifacts
 or persistent state. Application activation can restore the prior systemd unit
 on a failed health check. That is not whole-OS rollback: package upgrades and
 database migrations have their own consequences.
@@ -70,6 +78,8 @@ migrations. The first recipe covers Bookworm → Trixie with official archives.
 Unknown transitions fail explicitly rather than pretending a generic APT call
 can handle every future release.
 
+Hearth stages APT downloads for a dedicated systemd offline update unit.
+The controller checks for completion after boot before reconciling services.
 Maintenance policy uses local wall time backed by Debian tzdata. Reboot
 eligibility is checked at execution time. A window that has closed cannot grant
 permission to a late reboot. Journaling and observed state support retries;

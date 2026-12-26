@@ -68,7 +68,7 @@ revoked keys from the original file.
 
 Git transport uses a dedicated `git` user and a URL such as
 `git@server:maple.git` for a machine named Maple. The bare
-repository stays at `/var/lib/hearth/repository.git`; root-owned receive hooks
+repository lives at `/srv/hearth/repository.git`. Root-owned receive hooks
 live outside the Git-writable tree. OpenSSH's forced command allows only Git
 upload/receive for that repository. Shells, PTYs, SFTP, and forwarding are
 disabled for `git`. Root SSH retains tunnels for operations and Swank. Push
@@ -100,3 +100,18 @@ processes on this trusted machine.
 
 For a pre-0.2 configuration, add the explicit firewall policy before deploying
 the new controller. Missing SSH access is rejected rather than silently opened.
+
+
+## Application and backup boundaries
+
+Applications have distinct system accounts. Existing accounts must be managed
+by Hearth for that application. The systemd unit grants persistent writes to
+the entire `/srv/hearth/applications/<name>/` directory and provides private
+temporary storage. Releases are separate and root-owned. Filesystem isolation
+does not restrict application access to network services or shared sockets.
+The build runs as the application account with a writable build directory.
+
+Configuration and environment values are visible to administrators. Keep
+credentials out of Git and use a root-only backup environment file or instance
+role. Treat raw snapshots and local VM disks like production data. See
+[backup and recovery](backup-recovery.md) before granting storage access.

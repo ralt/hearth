@@ -6,10 +6,21 @@ but this is not a tenant-isolation product.
 
 ## Name your pet
 
-Install the Debian package using the [installation page](https://margaine.com/hearth/install.html), then:
+Use a [source build](development.md) on a fresh machine. Choose the
+[volume and backup settings](backup-recovery.md) before first bootstrap.
+With the new binary on PATH:
 
 ```sh
 sudo hearth bootstrap --name Maple
+```
+
+When working over SSH, the initial firewall load can interrupt your session.
+To let bootstrap finish independently, run it as a transient unit instead.
+Reconnect and check the journal if the connection drops.
+
+```sh
+sudo systemd-run --no-block --unit=hearth-bootstrap "$(command -v hearth)" bootstrap --name Maple
+sudo journalctl -fu hearth-bootstrap
 ```
 
 Bootstrap sets the hostname to `maple`, records the display name, installs
@@ -21,7 +32,7 @@ Bootstrap commits an initial `hearth.lisp` with explicit network openings and
 enables default-deny incoming/outgoing firewall policy, key-only SSH, and
 Fail2ban. See [network and SSH protection](security.md) before changing openings.
 
-The repository is `/var/lib/hearth/repository.git`, owned by a dedicated `git`
+The repository is `/srv/hearth/repository.git`, linked from the controller state directory and owned by a dedicated `git`
 account. Bootstrap authorizes Git using the public keys in
 `/root/.ssh/authorized_keys` by default:
 
@@ -59,14 +70,9 @@ is rejected. Hearth writes managed authorization files under `/etc/hearth/`;
 the original `/root/.ssh/authorized_keys` file is retained but no longer grants
 additional access once the declared list manages root authentication.
 
-On an existing machine, `sudo hearth bootstrap` reuses its name. For a 0.2.0
-installation, upgrade the package and rerun bootstrap; repository history and
-root SSH keys are preserved. Update an existing checkout with
-`git remote set-url origin git@server:maple.git`, then `git pull --ff-only` to pick
-up the bootstrap commit. The package upgrade pauses the
-controller to prevent the old image overwriting its replacement. Applications
-keep running; bootstrap resumes the controller. Upgrade Hearth from an
-administrator session, rather than from inside its own maintenance process.
+Repeating bootstrap on a machine created with this layout reuses its name.
+Older root-disk repositories and the old application schema need separate
+migration. Never bootstrap over an existing production repository.
 
 ## Deploy the whole machine
 
@@ -94,15 +100,15 @@ its slug as the hostname and as the Git path, with `.git` appended. For example,
 `Café & Co.` becomes `cafe-co.git`. If the name produces no ASCII letters or
 digits, Hearth uses `pet-` followed by a short hash. If a rename changes the
 slug, update your local Git remote after the change applies. Omitting `:name`
-preserves the bootstrap name. Service commands are argument arrays.
+preserves the bootstrap name. Application commands are argument arrays.
 The prototype supports native build/run commands, package requirements, service
 accounts, persistent directories, and a loopback HTTP root for health checks.
 Secret injection, database migration recipes, and custom health paths remain
 unfinished.
 
-Builds run as the service user. Finished release directories become root-owned
+Builds run as the application user. Finished release directories become root-owned
 before activation. A failed health check restores the prior unit and attempts
-to restart its release. Removing a service stops and disables it, preserving
+to restart its release. Removing an application stops and disables it, preserving
 its data and release directories.
 
 ## Give an application a public address
@@ -115,7 +121,7 @@ hostname, declare the incoming firewall openings, and supply an ACME contact:
  :acme-email "admin@example.com"
  :firewall (firewall :incoming '((:tcp 22) (:tcp 80) (:tcp 443))
                      :outgoing '((:udp 53) (:tcp 53) (:tcp 80) (:tcp 443) (:udp 123)))
- :services (list (service "website" :run '("./bin/website")
+ :applications (list (application "website" :run '("./bin/website")
                                   :port 8080 :hostname "app.example.com")))
 ```
 
@@ -147,7 +153,7 @@ renewal configuration.
 
 ## Declare applications and workers
 
-`hearth.lisp` returns one `machine`. Its `:services` list can contain multiple
+`hearth.lisp` returns one `machine`. Its `:applications` list can contain multiple
 applications and workers in the same repository. Each receives its own release
 directory and, when it has a `:run` command, a systemd unit. The
 [configuration reference](https://margaine.com/hearth/reference.html) lists every field.
@@ -157,15 +163,14 @@ directory and, when it has a `:run` command, a systemd unit. The
 ### Working directory, user, and commands
 
 ```lisp
-(service "api"
+(application "api"
  :user "api"
  :directory "apps/api"
  :packages '("build-essential" "libssl-dev")
  :build '(("make"))
  :run '("./bin/api" "--listen" "127.0.0.1:8080")
  :port 8080
- :hostname "api.example.com"
- :state-directory "/var/lib/api")
+ :hostname "api.example.com")
 ```
 
 This example assumes the repository contains `apps/api/Makefile` and the build
@@ -174,7 +179,7 @@ inside the release as their working directory. `:directory` defaults to `"."`,
 the repository root. It must be relative, must already exist in the source,
 and cannot escape the release through `..` or a directory symlink.
 
-The service's user defaults to its name, so `:user "api"` is optional here.
+The application's user defaults to its name, so `:user "api"` is optional here.
 Hearth creates a system account if needed, with no interactive login shell.
 Build commands and the running application use that account. The Git transport
 account is reserved and cannot be used for applications. After building, Hearth
@@ -201,7 +206,7 @@ Failed activation health checks attempt to restore the previous release.
 ### Serve a static site directly with Nginx
 
 ```lisp
-(service "docs"
+(application "docs"
  :directory "sites/docs"
  :hostname "docs.example.com"
  :locations '(("/" :root "public")))
@@ -211,11 +216,11 @@ Put the site's files under `sites/docs/public/`, including `index.html`.
 No application process or localhost port is needed: Debian's Nginx serves the
 files from the built release. If a site generator is needed, add `:packages`
 and `:build` commands just as for another application. Build output can create
-the public directory; the service's working directory must exist in Git.
+the public directory; the application's working directory must exist in Git.
 
 Locations map directly to Nginx prefix `location` blocks. `:root` has Nginx's
 meaning: the request URI is appended to that directory, relative to the
-service's working directory. A missing file returns 404; it does not silently
+application's working directory. A missing file returns 404; it does not silently
 fall through to an application. Directory indexes use `index.html`; directory
 listings, dotfile serving, and symlink serving are disabled for static locations.
 Only explicitly exported trees become readable by the web worker.
@@ -223,7 +228,7 @@ Only explicitly exported trees become readable by the web worker.
 ### Serve assets with Nginx and proxy the application
 
 ```lisp
-(service "web"
+(application "web"
  :directory "apps/web"
  :packages '("nodejs" "npm")
  :build '(("npm" "ci"))
@@ -245,11 +250,10 @@ rewrite/fallback behavior.
 ### A worker with persistent data
 
 ```lisp
-(service "worker"
+(application "worker"
  :directory "jobs/processor"
  :packages '("python3")
- :run '("/usr/bin/python3" "worker.py" "--data-dir" "/var/lib/worker")
- :state-directory "/var/lib/worker")
+ :run '("/usr/bin/python3" "worker.py" "--data-dir" "/srv/hearth/applications/worker"))
 ```
 
 This is a long-running worker, with no public hostname or HTTP health check.
@@ -257,12 +261,38 @@ Its standard output and error go to `hearth-worker.service` in the journal.
 Failures restart after three seconds; a successful exit stops the process.
 Scheduled jobs and one-shot task definitions are not implemented yet.
 
-The state directory is created with mode 0750 and owned by the application
-user. It is not the working directory, and no environment variable is injected
-for it. Pass its path to the application, as above. Releases are replaceable;
-data belongs in the state directory. Removing a service preserves its data and
-old releases. Backups and database migration recipes remain your responsibility
-in this preview; a systemd-unit rollback does not reverse data changes.
+Every application automatically owns `/srv/hearth/applications/<name>/`
+with mode 0700. Use the injected `HEARTH_DATA` environment variable or an
+absolute path. The whole directory is writable. No path declaration is
+needed. The working directory stays in a separate read-only release under
+`/srv/hearth/deployments/<name>/releases/`. Private temporary storage is
+disposable. Removing the application preserves its files. Use
+`:keep-releases` to retain completed builds (default three including current).
+
+### Connect to a managed service
+
+```lisp
+:services (list (postgresql "db" :users '("api") :databases '("api")))
+:applications
+(list (application "api" :connects-to '("db")
+                          :environment '(("LOG_LEVEL" "info"))
+                          :run '("./start")))
+```
+
+Hearth provisions a socket-only PostgreSQL cluster in
+`/srv/hearth/services/db/data`. It creates declared roles and databases and
+grants connected users database access and schema creation. The Unix user must
+match the PostgreSQL role. The default database name is the app name.
+To select another declared database, use
+`:connects-to '(("db" :database "shop" :user "api"))`. Connection settings
+populate PGHOST, PGPORT, PGUSER and PGDATABASE. Each app supports one set
+of libpq variables. For external systemd dependencies, add
+`:requires '("wg-quick@private.service")` and supply the VPN configuration
+separately. Database and role deletion and schema migrations remain manual.
+
+Run `sudo hearth verify hearth.lisp` on the VM to check storage, packages,
+providers, application health and effective filesystem access. See
+[local development](local-development.md) for a recovery rehearsal.
 
 ### Logs and useful commands
 
@@ -288,7 +318,7 @@ Visit `http://127.0.0.1:7474`. The operations interface has six read-only views:
 
 - **Overview:** live CPU, memory, network and disk I/O graphs, load, uptime,
   filesystem space, service state, and the busiest processes.
-- **Applications:** each service's declared user, source directory, packages,
+- **Applications:** each application's declared user, source directory, packages,
   build/run commands, persistent data, hostname, HTTPS and Nginx locations,
   alongside its observed systemd state, PID, CPU, memory, and actual directory.
 - **Machine:** a readable map of the evaluated `hearth.lisp`: machine settings,
@@ -348,14 +378,24 @@ official Debian archives and the `main`/`non-free-firmware` components. Held
 packages or unsupported archives block the transition. Original source files
 are retained under `/var/lib/hearth/apt-before-upgrade/`.
 
-The executor upgrades packages, rebuilds its own binary against the new runtime
+Hearth installs new packages immediately only when existing packages need no
+upgrade. Upgrades download first. At the maintenance window the controller
+arms systemd's offline update target. The offline unit checks the transaction
+again and runs APT without downloading anything. A second boot returns to
+normal operation. Inspect `journalctl -b -1 -u hearth-offline-upgrade` and
+`/var/lib/hearth-offline/result` on failure. Repair package state and clear
+the failed result only after inspection. PostgreSQL major upgrades require
+manual migration and block automatic release changes.
+
+The executor rebuilds its own binary against the new runtime
 using its embedded source and Qlot lockfile, rebuilds applications, and checks
 their health. The journal is `/var/lib/hearth/state.sexp`; an OS-released lock
 excludes concurrent apply processes. An older manually installed controller uses
 `/usr/local/bin/hearth`; a packaged installation stays at `/usr/bin/hearth`.
 
-Reboot permission is checked immediately before requesting a reboot. If an
-upgrade runs beyond the window, reboot stays pending until another window.
+Reboot permission is checked immediately before requesting a reboot. If preparation
+finishes late, the update boot waits for another window. Once started, the
+offline transaction finishes and boots normally even if the window closes.
 After reboot the controller resumes reconciliation and verifies the new boot.
 Package changes and database migrations aren't reversed by application rollback.
 Use recoverable backups before taking this preview beyond disposable machines.
@@ -422,9 +462,8 @@ administrator-run package changes; its dates use the server's local time.
 Repository refreshes fail if any source fails, so a partially refreshed cache
 does not acquire a misleading successful-refresh timestamp.
 
-Holds and normal-upgrade kept-back packages are shown separately. A Hearth
-package candidate is marked for an administrator SSH upgrade followed by
-bootstrap. Pending reboot means Hearth's release-upgrade record or the system's
+Holds and normal-upgrade kept-back packages are shown separately. A pending reboot means
+Hearth's offline transaction or the system's
 reboot marker requests one; it is not a prediction based on package names.
 
 The REPL has the process's full authority, including root. Loopback prevents

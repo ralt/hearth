@@ -2,11 +2,11 @@
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#183c34"><meta name="description" content="The hearth.lisp configuration reference: applications, static websites, access, networking, and maintenance for your Debian VM."><title>Configuration reference · Hearth</title><link rel="icon" href="assets/hearth.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css"></head>
 <body><a class="skip-link" href="#main">Skip to content</a>
-<header class="site-header shell"><a class="brand" href="index.html" aria-label="Hearth home"><img src="assets/hearth.svg" alt="" width="34" height="38">hearth<span class="brand-period">.</span></a><nav aria-label="Main navigation"><a href="idea.html">The idea</a><a href="debian.html">Why Debian</a><a href="project.html">The project</a><a href="install.html">Install</a><a href="reference.html" aria-current="page">Reference</a></nav><a class="nav-cta" href="https://github.com/ralt/hearth">View on GitHub</a></header>
+<header class="site-header shell"><a class="brand" href="index.html" aria-label="Hearth home"><img src="assets/hearth.svg" alt="" width="34" height="38">hearth<span class="brand-period">.</span></a><nav aria-label="Main navigation"><a href="idea.html">The idea</a><a href="debian.html">Why Debian</a><a href="project.html">The project</a><a href="install.html">Install</a><a href="reference.html" aria-current="page">Reference</a><a href="local.html">Local dev</a><a href="backups.html">Backups</a></nav><a class="nav-cta" href="https://github.com/ralt/hearth">View on GitHub</a></header>
 <main id="main" class="shell reference">
-<section class="project-hero"><p class="eyebrow">A PLACE FOR EVERY DETAIL</p><h1>Your machine.<br>In <em>your words.</em></h1><p class="large-copy">The <code>hearth.lisp</code> reference. Describe the applications, access, and everyday care of your server in its own repository.</p><p class="project-note">Development preview 0.4.2. Start with the file bootstrap creates, then edit it and push to <code>main</code>. Everyone who can push is a trusted administrator.</p></section>
-<nav class="reference-index" aria-label="On this page"><a href="#machine">Machine</a><a href="#service">Applications</a><a href="#locations">Web locations</a><a href="#access">SSH access</a><a href="#network">Network</a><a href="#maintenance">Maintenance</a><a href="#deployment">Deployment</a></nav>
-<section id="machine" class="reference-section"><p class="eyebrow">THE WHOLE PLACE</p><h2>One machine.</h2><p>The file evaluates to one <code>machine</code>. Application files belong alongside it in the same repository. Lists use a leading quote; constructors such as <code>service</code> and <code>firewall</code> are evaluated.</p>
+<section class="project-hero"><p class="eyebrow">A PLACE FOR EVERY DETAIL</p><h1>Your machine.<br>In <em>your words.</em></h1><p class="large-copy">The <code>hearth.lisp</code> reference. Describe the applications, access, and everyday care of your server in its own repository.</p><p class="project-note">Source preview. These fields require a new build on a fresh VM. The 0.4.2 package uses the earlier schema. Start with the file bootstrap creates, then edit it and push to <code>main</code>. Everyone who can push is a trusted administrator.</p></section>
+<nav class="reference-index" aria-label="On this page"><a href="#machine">Machine</a><a href="#service">Applications</a><a href="#postgres">PostgreSQL</a><a href="#locations">Web locations</a><a href="#access">SSH access</a><a href="#network">Network</a><a href="#maintenance">Maintenance</a><a href="#deployment">Deployment</a></nav>
+<section id="machine" class="reference-section"><p class="eyebrow">THE WHOLE PLACE</p><h2>One machine.</h2><p>The file evaluates to one <code>machine</code>. Application files belong alongside it in the same repository. Lists use a leading quote; constructors such as <code>application</code> and <code>firewall</code> are evaluated.</p>
 <pre class="install-code"><code>(machine
  :name "Maple"
  :release "trixie"
@@ -18,8 +18,8 @@
                         (:tcp 443) (:udp 123)))
  :maintenance (maintenance :start "04:00" :end "05:00"
                            :timezone "Europe/Paris")
- :services (list
-            (service "web"
+ :applications (list
+            (application "web"
              :directory "apps/web"
              :packages '("build-essential" "libssl-dev")
              :build '(("make"))
@@ -30,7 +30,10 @@
 <tr><td><code>:name</code></td><td>A visible, single-line display name. Bootstrap records it explicitly. Hearth uses its slug for the hostname and Git path. For example, <code>"Café &amp; Co."</code> becomes <code>cafe-co.git</code>. Omitting it preserves the existing name.</td></tr>
 <tr><td><code>:release</code></td><td>Debian codename, default <code>"trixie"</code>. Recognizes <code>"bookworm"</code> and <code>"trixie"</code>; supports an upgrade from Bookworm to Trixie.</td></tr>
 <tr><td><code>:packages</code></td><td>List of Debian package names required by the machine, default empty. Service packages are added to these.</td></tr>
-<tr><td><code>:services</code></td><td>List of service objects, default empty. Names, HTTP ports, and public hostnames must be unique.</td></tr>
+<tr><td><code>:data-volume</code></td><td>One ext4 logical volume for Git, builds, application files and service data. Defaults to an 8 GiB sparse image. See <a href="backups.html">storage and backups</a>.</td></tr>
+<tr><td><code>:keep-releases</code></td><td>Number of completed releases retained per application, including the current one. Default 3.</td></tr>
+<tr><td><code>:services</code></td><td>Named infrastructure providers. See <a href="#postgres">PostgreSQL</a>.</td></tr>
+<tr><td><code>:applications</code></td><td>List of application objects, default empty. Names, HTTP ports, and public hostnames must be unique.</td></tr>
 <tr><td><code>:administrators</code></td><td>List of complete SSH public-key entries, imported by bootstrap. Manages root and Git access together. An explicitly empty list is rejected.</td></tr>
 <tr><td><code>:firewall</code></td><td>A <code>firewall</code> object. Default denies new incoming and outgoing connections; openings are explicit.</td></tr>
 <tr><td><code>:maintenance</code></td><td>A <code>maintenance</code> object. Default 04:00–05:00 Europe/Paris.</td></tr>
@@ -38,10 +41,10 @@
 <tr><td><code>:acme-email</code></td><td>Contact address required when any public service uses automatic HTTPS.</td></tr>
 <tr><td><code>:acme-directory</code></td><td>HTTPS ACME endpoint, default <code>https://acme-v02.api.letsencrypt.org/directory</code>. Can select a staging or private authority.</td></tr>
 </tbody></table></div></section>
-<section id="service" class="reference-section"><p class="eyebrow">ROOM FOR YOUR APPLICATIONS</p><h2>Services and workers.</h2><p>A service builds from the repository and runs directly on Debian under its own system account. It uses Debian packages and shared libraries. A static-only website needs no application process.</p>
+<section id="service" class="reference-section"><p class="eyebrow">ROOM FOR YOUR APPLICATIONS</p><h2>Applications and workers.</h2><p>An application builds from the repository and runs directly on Debian under its own system account. It uses Debian packages and shared libraries. A static-only website needs no application process.</p>
 <div class="reference-table"><table><thead><tr><th>Service field</th><th>Meaning and default</th></tr></thead><tbody>
 <tr><td>First argument</td><td>Unique name, such as <code>"web"</code>. Lowercase letters, digits, and hyphens; start with a letter. Unit name: <code>hearth-web.service</code>.</td></tr>
-<tr><td><code>:user</code></td><td>Build and runtime account, defaults to the service name. Created as a system user with no login shell if absent. <code>git</code> is reserved for repository transport.</td></tr>
+<tr><td><code>:user</code></td><td>Build and runtime account, defaults to the service name. Each application gets a dedicated system user with no login shell. Sharing users and reusing unmanaged accounts are rejected. <code>git</code> is reserved for repository transport.</td></tr>
 <tr><td><code>:directory</code></td><td>Working directory for both build and runtime, default <code>"."</code> (repository root). Relative to the release, must exist in Git, and cannot escape through parent traversal or a symlink.</td></tr>
 <tr><td><code>:packages</code></td><td>Debian packages needed to build and run, default empty. Language dependencies require explicit build commands.</td></tr>
 <tr><td><code>:build</code></td><td>Ordered list of argument arrays, e.g. <code>'(("make"))</code>. Default empty. Runs as the service user; finished releases become root-owned.</td></tr>
@@ -49,25 +52,37 @@
 <tr><td><code>:port</code></td><td>HTTP health-check and proxy port, 1–65535. Optional for workers or static sites. Your app must bind to <code>127.0.0.1</code> itself. No port environment variable is injected.</td></tr>
 <tr><td><code>:hostname</code></td><td>Optional lowercase DNS name, no scheme, port, or wildcard. Requires explicit incoming HTTP/HTTPS firewall rules. Each hostname belongs to one service.</td></tr>
 <tr><td><code>:tls</code></td><td><code>:automatic</code> by default; obtains and renews HTTPS certificates for public hostnames. <code>:off</code> explicitly serves plain HTTP. Automatic HTTPS requires an ACME contact and reachable port 80 for HTTP-01 renewal.</td></tr>
-<tr><td><code>:state-directory</code></td><td>Optional absolute persistent directory. Created with mode 0750, owned by the service user. Pass the path to your app explicitly; it is separate from the working directory.</td></tr>
+<tr><td><code>:environment</code></td><td>List of name and value pairs for the running process, for example <code>'(("LOG_LEVEL" "info"))</code>. Keep secrets out of Git.</td></tr>
+<tr><td><code>:requires</code></td><td>External systemd units to require and start first, for example <code>'("wg-quick@private.service")</code>. Provision external configuration separately.</td></tr>
+<tr><td><code>:connects-to</code></td><td>List of named infrastructure services. Hearth supplies connection variables and startup ordering.</td></tr>
 <tr><td><code>:locations</code></td><td>Optional web prefix mappings, described below. Without them, the whole hostname proxies to <code>:port</code>.</td></tr>
 </tbody></table></div>
 <p>Build and run commands are argument arrays, not shell strings. Request a shell explicitly if needed: <code>:build '(("/bin/sh" "-c" "make clean &amp;&amp; make"))</code>. Each command starts in <code>:directory</code>; a build command cannot change the directory of the next one.</p>
 <pre class="install-code"><code>;; A background worker: no public hostname or HTTP health check.
-(service "worker"
+(application "worker"
  :directory "jobs/processor"
  :packages '("python3")
- :run '("/usr/bin/python3" "worker.py" "--data-dir" "/var/lib/worker")
- :state-directory "/var/lib/worker")</code></pre><p>Standard output and error go to the system journal. Processes restart on failure after three seconds. One-shot tasks, schedules, secret injection, custom health paths, and database migration recipes are not implemented in this preview.</p></section>
+ :run '("/usr/bin/python3" "worker.py" "--data-dir" "/srv/hearth/applications/worker"))</code></pre><p>Standard output and error go to the system journal. Processes restart on failure after three seconds. One-shot tasks, schedules, secret injection, custom health paths, and database migration recipes are not implemented in this preview.</p></section>
+<section id="postgres" class="reference-section"><p class="eyebrow">DATA AND CONNECTIONS</p><h2>PostgreSQL.</h2><p>Declare a cluster in <code>:services</code> and connect an application by name. This example gives the website a local database.</p>
+<pre class="install-code"><code>:services
+(list (postgresql "db" :databases '("website")
+                       :users '("website")))
+:applications
+(list (application "website"
+        :connects-to '("db")
+        :environment '(("LOG_LEVEL" "info"))
+        :run '("./start")))</code></pre>
+<p>Hearth supplies <code>PGHOST</code>, <code>PGPORT</code>, <code>PGDATABASE</code> and <code>PGUSER</code>. The socket is under <code>/run/hearth-db</code>. Peer authentication uses the application's Unix account. The default database name is the application name. To choose another declared database, use <code>:connects-to '(("db" :database "shop" :user "website"))</code>. Each app can use one set of PostgreSQL variables. Roles must match the Unix user.</p>
+<p>The website owns <code>/srv/hearth/applications/website/</code>. Read its path from <code>HEARTH_DATA</code>. Create files and subdirectories there freely. The release working directory stays read-only. See <a href="local.html">local development</a> to try changes against a private copy.</p></section>
 <section id="locations" class="reference-section"><p class="eyebrow">A SIMPLE FRONT DOOR</p><h2>Web locations.</h2><p>Debian’s Nginx serves public HTTP and HTTPS. Locations map directly to prefix <code>location</code> blocks, using either <code>root</code> or a proxy to the service’s localhost port. Paths begin and end with <code>/</code>; the longest matching prefix wins.</p>
 <pre class="install-code"><code>;; Static files only. No :run or :port required.
-(service "docs"
+(application "docs"
  :directory "sites/docs"
  :hostname "docs.example.com"
  :locations '(("/" :root "public")))
 
 ;; Assets served by Nginx; everything else reaches the app.
-(service "web"
+(application "web"
  :directory "apps/web"
  :packages '("nodejs" "npm")
  :build '(("npm" "ci"))
@@ -77,7 +92,7 @@
  :locations '(("/assets/" :root "public")
               ("/" :proxy t)))</code></pre>
 <p><code>:root</code> follows Nginx’s meaning: append the request URI to that root, relative to the service’s working directory. Here <code>/assets/logo.svg</code> reads <code>apps/web/public/assets/logo.svg</code>. It does not strip the location prefix. Static-only <code>/</code> reads <code>sites/docs/public/index.html</code> for the home page.</p>
-<p>The public root may be created by a build. It must remain inside the release. Index files use <code>index.html</code>; directory listings, dotfiles, and symlink serving are disabled. Missing files return 404. There are no implicit rewrites, PHP rules, or static-to-app fallbacks. Proxy requests keep their URI and support WebSocket upgrades.</p><p>Do not put secrets in an exported public tree. Only explicitly exported trees become readable by Nginx. These declarations manage <code>/etc/nginx/conf.d/hearth.conf</code>; application releases remain under <code>/var/lib/hearth/releases/</code>.</p></section>
+<p>The public root may be created by a build. It must remain inside the release. Index files use <code>index.html</code>; directory listings, dotfiles, and symlink serving are disabled. Missing files return 404. There are no implicit rewrites, PHP rules, or static-to-app fallbacks. Proxy requests keep their URI and support WebSocket upgrades.</p><p>Do not put secrets in an exported public tree. Only explicitly exported trees become readable by Nginx. These declarations manage <code>/etc/nginx/conf.d/hearth.conf</code>; application releases remain under <code>/srv/hearth/deployments/</code>.</p></section>
 <section id="access" class="reference-section"><p class="eyebrow">PEOPLE YOU TRUST</p><h2>SSH access.</h2><p>Bootstrap imports public keys from <code>/root/.ssh/authorized_keys</code>, or from an explicit <code>--git-authorized-keys FILE</code>, and commits them as <code>:administrators</code>. Private keys stay on your computer. Replace the illustrative lines below with complete real public keys.</p>
 <pre class="install-code"><code>:administrators '("ssh-ed25519 AAAA... alice-laptop"
                   "ssh-ed25519 AAAA... bob-laptop")</code></pre>
@@ -94,7 +109,7 @@
 <section id="maintenance" class="reference-section"><p class="eyebrow">WHEN THE HOUSE IS QUIET</p><h2>Maintenance.</h2>
 <pre class="install-code"><code>:maintenance (maintenance :start "04:00" :end "05:00"
                            :timezone "Europe/Paris")</code></pre>
-<p>Use 24-hour times and an IANA timezone. The start is included and the end excluded; windows may cross midnight. Defaults are 04:00–05:00 Europe/Paris, following daylight saving time. Equal start/end times are rejected. Missed windows wait until the next one.</p><p>Debian package checks happen during the window, at most once per 24 hours. Changing <code>:release</code> from <code>"bookworm"</code> to <code>"trixie"</code> uses the same reconciliation path, rebuilds Hearth and affected applications against the new system, and verifies them after reboot. Reboot permission is rechecked immediately before reboot; a long upgrade can leave reboot pending for the next window.</p><p>Upgrade the Hearth package itself from an administrator SSH session with <code>sudo apt update &amp;&amp; sudo apt upgrade &amp;&amp; sudo hearth bootstrap</code>. The package pauses the old controller; bootstrap resumes it. Application services continue independently.</p></section>
+<p>Use 24-hour times and an IANA timezone. The start is included and the end excluded; windows may cross midnight. Defaults are 04:00–05:00 Europe/Paris, following daylight saving time. Equal start/end times are rejected. Missed windows wait until the next one.</p><p>Package checks run during the window, at most once per 24 hours. Hearth downloads upgrades and rechecks the window before rebooting into systemd’s offline update target. After installation, a second boot returns to normal service. New packages can install immediately if no installed package needs an upgrade. PostgreSQL major migrations require manual preparation.</p></section>
 <section id="deployment" class="reference-section"><p class="eyebrow">FROM A PUSH TO A RUNNING HOME</p><h2>Apply and inspect.</h2><p>A pre-receive hook checks candidate <code>main</code> configurations before accepting them: syntax, schema, public keys, source working directories, and an SSH-preserving firewall. It rejects invalid changes and deletion of <code>main</code>. Feature branches can contain unfinished work. Configuration is trusted administrator code, not a sandbox.</p><p>After acceptance, the controller builds and reconciles asynchronously. A successful push does not guarantee a successful deployment. Build and health failures appear in the operations view. A failed process activation attempts to restore the prior unit and release; it cannot reverse data migrations or package upgrades.</p>
 <pre class="install-code"><code>ssh -N -L 127.0.0.1:7474:127.0.0.1:7474 root@YOUR-SERVER
 # Open http://127.0.0.1:7474

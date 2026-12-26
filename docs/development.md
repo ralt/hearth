@@ -1,13 +1,15 @@
 # Development
 
 Hearth uses Common Lisp on SBCL, Hunchentoot for HTTP, and Swank for live
-inspection and redefinition. Development tools are Lisp too. Qlot manages the
+inspection and redefinition. Python 3 helpers for LVM, S3, APT and local QEMU are embedded in the binary. Qlot manages the
 Lisp dependencies; Debian supplies the native shared libraries and tools.
+
+For application development and restored data, see [local VMs](local-development.md).
 
 ## Build
 
 ```sh
-sudo apt-get install sbcl curl git make libssl-dev
+sudo apt-get install sbcl curl git make libssl-dev python3
 make deps
 make build
 make check
@@ -51,7 +53,7 @@ Operational data uses readable S-expressions.
 ## Configuration
 
 `examples/hearth.lisp` is trusted administrator code that constructs a machine
-value. Compose service definitions with ordinary functions. The constructors
+value. Compose application and service definitions with ordinary functions. The constructors
 only construct and validate data; applying machine changes is a separate
 operation. Configuration evaluation itself has administrator authority.
 
@@ -61,7 +63,7 @@ trusted. Persistent application data belongs outside release directories.
 
 An optional `:name` sets the machine's display name. Its slug determines the
 hostname and Git repository path. Omitting `:name` preserves the name chosen
-at bootstrap. Service names, machine names, and ports are validated before
+at bootstrap. Application names, machine names, and ports are validated before
 planning.
 
 ## Tests and tools
@@ -70,7 +72,6 @@ planning.
 - `make smoke`: a saved binary in a temporary directory, real Git push/clone through the Lisp dispatcher, HTTP behavior, loopback listeners, and a real Swank session that redefines an HTTP handler.
 - `make vm-test`: a real Debian VM and the native application/controller rebuild and reboot path.
 - `make vm-managed`: named bootstrap, a real Git SSH push, log export, and zero-change recovery after a controller restart.
-- `make vm-git`: the published 0.2.0 package upgraded to the current package, plain bootstrap, Git account restrictions, and key replacement.
 - `make vm-apps`: rejected main pushes, source working directories and users, static/proxy sites, and Git-managed SSH key rotation.
 - `make vm-routing`: native Nginx/Certbot, real local ACME issuance, renewal, rollback, and route retirement.
 - `make vm-security`: real IPv4/IPv6 packet filtering in both directions, explicit openings, automatic SSH bans, and protected reboot.

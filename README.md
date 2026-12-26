@@ -33,7 +33,22 @@ applications, rebuilding and restarting what needs it.
 - **Quiet hours mean quiet.** Choose when disruptive upkeep belongs. Missed the window? Wait for the next one.
 - **A place you can inspect.** See what changed, how your applications are doing, and the logs that tell the story.
 
-## Install
+## Source preview
+
+The current source introduces a breaking configuration and storage change.
+Use a fresh dedicated VM. Published 0.4.2 packages predate these features.
+[Build from source](docs/development.md), then run
+`sudo ./build/hearth bootstrap --name Maple` on the VM. Choose a different
+[storage layout](docs/backup-recovery.md) before first bootstrap if needed.
+
+Declare repository code in `:applications` and infrastructure in `:services`.
+Every app gets a dedicated account and a writable directory at
+`/srv/hearth/applications/<name>/`, exposed as `HEARTH_DATA`.
+The Git repository, built releases, app files and PostgreSQL data share the
+same LVM snapshot. See [local development](docs/local-development.md) and
+[backup and recovery](docs/backup-recovery.md).
+
+## Install the published preview
 
 The first package targets **Debian 13 (Trixie), amd64**. Add the signed repository
 on the dedicated VM:
@@ -105,33 +120,15 @@ eligible maintenance check, package-operation status, and pending reboots.
 
 [![Maple's operations interface with live resource graphs](docs/images/operations.png)](docs/operations.md)
 
-## Upgrade an existing VM
+## Updates
 
-Run from an administrator SSH session:
-
-```sh
-sudo apt update
-sudo apt upgrade
-sudo hearth bootstrap
-```
-
-The package pauses the old controller while application services keep running.
-Bootstrap resumes it and reuses the machine's name. Upgrading from 0.2 preserves
-repository history and imports root's public SSH keys into `:administrators`.
-Later key changes belong in that Git-managed list and update root and Git access
-together. Private keys stay on your computer.
-
-If you already have a checkout, switch its remote to the URL bootstrap prints
-and pull the bootstrap commit. This example uses Maple's URL.
-
-```sh
-git remote set-url origin git@YOUR-SERVER:maple.git
-git pull --ff-only
-```
+The source preview stages Debian upgrades for a dedicated offline boot during
+maintenance. See [operations](docs/operations.md#maintenance-and-release-upgrades).
+There is no automatic conversion from a pre-volume installation.
 
 ## Develop
 
-Hearth and its development tools use Common Lisp on SBCL. Qlot manages the
+Hearth runs on SBCL and embeds Python helpers for host and VM operations. Qlot manages the
 project-local dependencies; both `qlfile` and `qlfile.lock` are committed.
 FiveAM covers the core and integration suites, including the live Swank client
 and disposable Debian VM tests.

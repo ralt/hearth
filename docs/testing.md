@@ -1,6 +1,6 @@
 # Testing
 
-All maintained test and VM tooling is Common Lisp. FiveAM supplies assertions,
+The core suite runs in Common Lisp. Python unittest covers the embedded host helpers. FiveAM supplies assertions,
 suites, and integration results. External programs do their existing jobs:
 QEMU boots the VM, OpenSSH connects to it, and Debian manages native packages.
 
@@ -43,8 +43,9 @@ SSH forwarding on port 22224. Host services, packages, and networking aren't
 changed by the VM tests.
 
 The upgrade test builds Hearth on Debian 12, deploys a dynamically linked
-application, changes its desired release to Debian 13 through Git, and invokes
-the same apply operation. It verifies the rebuilt controller, the application's
+application through the hosted Git repository, then changes its desired
+release to Debian 13 with a second push. The controller stages the upgrade
+for an offline boot. It verifies the rebuilt controller, the application's
 compile-time headers and runtime library versions, a different boot ID, and
 native shared-library linkage. A successful SSH disconnect never proves an
 upgrade succeeded. `make vm-test ARGS='--resume --background'` resumes final
@@ -67,27 +68,12 @@ Tools live under `tools/`; use them interactively with
 
 ## Routing and security
 
-For the 0.3 package migration, build the current package and retain the published
-`build/packages/hearth_0.2.0_amd64.deb` (available in `website/apt/pool/`). On the
-disposable VM only:
+On the disposable VM after `vm-managed`, run `make vm-apps`.
+The historical `vm-git`, `vm-apt-upgrade` and `vm-dashboard-upgrade` fixtures
+exercise the pre-volume layout. They do not support this breaking change.
+Avoid running them on a machine that contains data you need to keep.
 
-```sh
-make package
-make vm-git
-make vm-apps
-```
-
-After public APT publication, `make vm-apt` checks signed installation and
-`make vm-apt-upgrade` restores the old package, runs the actual `apt update`
-and `apt upgrade` path, then plain bootstrap and a Git transport check.
-
-The first suite deliberately restores the 0.2.0 layout, installs the current
-package, and runs plain `hearth bootstrap`. It checks history preservation,
-the recorded name, public-key import, a Git-owned repository, non-root receive,
-SSH command/forwarding restrictions, unchanged app processes during the package
-replacement, repeated bootstrap, and explicit key import/revocation.
-
-The second suite pushes invalid candidates and verifies `main` stays unchanged,
+The application suite pushes invalid candidates and verifies `main` stays unchanged,
 while feature branches can contain unfinished configuration. It deploys a real
 static-only Nginx site, a mixed asset/proxy app in a subdirectory, and a worker.
 It checks runtime users/directories, 404s, dotfile/symlink blocking, static
@@ -137,11 +123,6 @@ On the managed VM with the current package installed:
 make vm-observability
 ```
 
-After the APT repository is published, `make vm-dashboard-upgrade` starts from
-the public 0.3.0 package, uses real `apt update` / `apt upgrade`, and verifies
-plain bootstrap, application continuity, preserved Git history and the new
-interface.
-
 This verifies growing live observations without restarting the application,
 then starts a bounded CPU workload and observes it in the process data. It
 pushes a valid configuration whose build intentionally fails and checks that
@@ -177,3 +158,14 @@ in a source archive or published repository.
 Passing these suites covers particular release/workload combinations. Power
 loss during dpkg operations, third-party archives, database migrations, and
 further failure injection still need coverage.
+
+
+## Recovery rehearsal
+
+Follow [backup and recovery](backup-recovery.md) on a disposable VM. Write
+a nested application file and a known database row. Make a backup, then push
+a failing revision. Restore the backup in an empty [local VM](local-development.md).
+Check both values, the recorded commit, the Git history and the effective
+mounts with `hearth verify`. Repeat with a local source override. Confirm
+public certificates and backups remain disabled. Test a normal shutdown and
+restart. Use a separate bucket prefix for each test machine.
