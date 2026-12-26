@@ -185,6 +185,7 @@ Local tests cover configuration validation, rendering, backup streaming,
 corruption, cleanup and offline transaction checks. Disposable Debian 13
 VMs have exercised loop storage and an attached virtio disk, user isolation,
 PostgreSQL peer connections, an offline upgrade and S3 emulator recovery
-with both the original deployment and a local source override. Real S3
-endpoints, release transitions and storage exhaustion still require
+with both the original deployment and a local source override. The Debian 12 to 13 VM
+test exercised an offline distribution upgrade and verified the rebuilt
+native application. Real S3 endpoints and storage exhaustion still require
 deployment-specific tests.

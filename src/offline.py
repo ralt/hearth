@@ -50,7 +50,9 @@ def apply():
     args, plan = json.loads(PLAN.read_text())
     if changes(args) != plan:
         raise RuntimeError("APT transaction changed since download")
-    subprocess.run(APT + ["--no-download"] + args, check=True)
+    # Package scripts must not start systemd services in the update boot.
+    subprocess.run(APT + ["--no-download"] + args, check=True,
+                   env=dict(os.environ, SYSTEMD_OFFLINE="1"))
     if args[0] == "dist-upgrade":
         sources = Path("/etc/apt/sources.list.d")
         target = sources / "hearth.sources"

@@ -94,7 +94,8 @@ class HostTests(unittest.TestCase):
             offline.PLAN.write_text('[["upgrade"], ["Inst pkg"]]')
             with patch("offline.changes", return_value=["Inst pkg"]), patch("subprocess.run") as run:
                 offline.apply()
-                run.assert_called_once_with(offline.APT + ["--no-download", "upgrade"], check=True)
+                run.assert_called_once_with(offline.APT + ["--no-download", "upgrade"], check=True,
+                                            env=dict(os.environ, SYSTEMD_OFFLINE="1"))
             self.assertFalse(offline.TRIGGER.is_symlink())
             self.assertFalse(offline.PLAN.exists())
             self.assertEqual(offline.RESULT.read_text(), "success")
