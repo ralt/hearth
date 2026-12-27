@@ -149,21 +149,33 @@ def initialize(source, restore=None):
     mount(config)
 
 
-def finish_release(name, fingerprint, keep):
+def finish_release(name, fingerprint):
     base = ROOT / "deployments" / name
     release = base / "releases" / fingerprint
     def marker(path):
         return path.with_name("." + path.name + ".built")
     require(marker(release).is_file(), "Missing completed release")
-    link = base / ".next"
-    link.unlink(missing_ok=True)
-    link.symlink_to("releases/" + fingerprint)
-    link.replace(base / "current")
-    others = [p for p in release.parent.iterdir() if p != release and not p.is_symlink()
-              and p.is_dir() and len(p.name) == 64 and marker(p).is_file()]
-    for old in sorted(others, key=lambda p: p.stat().st_mtime, reverse=True)[int(keep)-1:]:
-        marker(old).unlink()
-        shutil.rmtree(old)
+
+    def point(link, target):
+        pending = base / ".next"
+        pending.unlink(missing_ok=True)
+        pending.symlink_to(target)
+        pending.replace(link)
+
+    current = base / "current"
+    previous = base / "previous"
+    target = release.relative_to(base)
+    # A failed build or a restart of the same release must not displace the fallback.
+    if current.is_symlink() and current.readlink() != target:
+        point(previous, current.readlink())
+    point(current, target)
+    fallback = base / previous.readlink() if previous.is_symlink() else None
+    for old in release.parent.iterdir():
+        if old in (release, fallback) or old.is_symlink() or len(old.name) != 64:
+            continue
+        if old.is_dir() and marker(old).is_file():
+            marker(old).unlink()
+            shutil.rmtree(old)
 
 
 def isolation(pid, user, path):

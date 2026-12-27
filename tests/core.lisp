@@ -345,6 +345,16 @@ two"))))
     (fiveam:signals error (hearth:postgresql "db" :users '("postgres") :databases '("shop")))
     (fiveam:is (equal "/dev/disk/by-id/volume" (hearth::volume-source (hearth:data-volume :device "/dev/disk/by-id/volume"))))))
 
+(fiveam:test default-bootstrap-volume
+  (let* ((hearth::*bootstrap-volume* nil)
+         (text (hearth::initial-machine-configuration "Maple" "trixie" '(22))))
+    (fiveam:is (search ":data-volume (data-volume :size-gib 8)" text))
+    (uiop:with-temporary-file (:stream stream :pathname file)
+      (write-string text stream)
+      (finish-output stream)
+      (fiveam:is (equal (hearth:data-volume)
+                        (hearth::machine-data-volume (hearth:load-configuration file)))))))
+
 (fiveam:test volume-bootstrap-and-access
   (let* ((hearth::*bootstrap-volume*
            (hearth:data-volume :device "/dev/disk/by-id/volume"

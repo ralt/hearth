@@ -278,8 +278,11 @@ with mode 0700. Give the app this absolute path through its own settings,
 as the worker does with `--data-dir`. It can create files anywhere in the
 directory. The working directory stays in a separate read-only release under
 `/srv/hearth/deployments/<name>/releases/`. Private temporary storage is
-disposable. Removing the application preserves its files. Use
-`:keep-releases` to retain completed builds (default three including current).
+disposable. Removing the application preserves its files. After activation, Hearth keeps
+the current and previous releases under `/srv/hearth/deployments/<name>/`,
+linked as `current` and `previous`. To undo a code change, use `git revert`
+and push to `main`. Hearth builds the new commit. This does not undo data
+migrations or package upgrades.
 
 ### Connect to a managed service
 

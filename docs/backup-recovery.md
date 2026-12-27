@@ -22,9 +22,9 @@ sudo lvs -o lv_name,origin,lv_size,data_percent
 
 ## Grow the volume
 
-Edit the machine in `hearth.lisp` and push to `main`. To double the default
-capacity, add this field or increase the size in the existing declaration.
-Preserve any backup settings.
+Bootstrap writes the default 8 GiB volume to `hearth.lisp`. To double its
+capacity, change `:size-gib` from 8 to 16 and push to `main`. Preserve any
+backup settings.
 
 ```lisp
 :data-volume (data-volume :size-gib 16)

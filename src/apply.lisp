@@ -284,8 +284,7 @@ Compared with the running VM's inventory to conservatively trigger a rebuild whe
           (if (service-run service) (activate-service service release)
               (when (and prior (not (getf prior :static)))
                 (host-command (list "systemctl" "disable" "--now" (application-unit-name (service-name service))))))
-          (host-command (helper-command "volume.py" "activate" (service-name service) input
-                                        (princ-to-string (machine-keep-releases machine))))
+          (host-command (helper-command "volume.py" "activate" (service-name service) input))
           (save-apply-state :applications
                             (cons (list :name (service-name service) :build-input input
                                          :configuration (service-data service) :release (namestring release)

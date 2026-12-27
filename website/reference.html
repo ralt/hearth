@@ -2,14 +2,15 @@
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#183c34"><meta name="description" content="The hearth.lisp configuration reference: applications, static websites, access, networking, and maintenance for your Debian VM."><title>Configuration reference · Hearth</title><link rel="icon" href="assets/hearth.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css"></head>
 <body><a class="skip-link" href="#main">Skip to content</a>
-<header class="site-header shell"><a class="brand" href="index.html" aria-label="Hearth home"><img src="assets/hearth.svg" alt="" width="34" height="38">hearth<span class="brand-period">.</span></a><nav aria-label="Main navigation"><a href="idea.html">The idea</a><a href="debian.html">Why Debian</a><a href="project.html">The project</a><a href="install.html">Install</a><a href="reference.html" aria-current="page">Reference</a><a href="local.html">Local dev</a><a href="backups.html">Backups</a></nav><a class="nav-cta" href="https://github.com/ralt/hearth">View on GitHub</a></header>
+<header class="site-header shell"><a class="brand" href="index.html" aria-label="Hearth home"><img src="assets/hearth.svg" alt="" width="34" height="38">hearth<span class="brand-period">.</span></a><nav aria-label="Main navigation"><a href="idea.html">The idea</a><a href="debian.html">Why Debian</a><a href="install.html">Install</a><a href="local.html">Local</a><a href="storage.html">Storage</a><a href="reference.html" aria-current="page">Reference</a></nav><a class="nav-cta" href="https://github.com/ralt/hearth">View on GitHub</a></header>
 <main id="main" class="shell reference">
 <section class="project-hero"><p class="eyebrow">A PLACE FOR EVERY DETAIL</p><h1>Your machine.<br>In <em>your words.</em></h1><p class="large-copy">The <code>hearth.lisp</code> reference. Describe the applications, access, and everyday care of your server in its own repository.</p><p class="project-note">Use the <a href="install.html">source build</a> on a dedicated Debian VM. Start with the file bootstrap creates, then edit it and push to <code>main</code>. Everyone who can push is a trusted administrator.</p></section>
-<nav class="reference-index" aria-label="On this page"><a href="#machine">Machine</a><a href="#service">Applications</a><a href="#services">Services</a><a href="#locations">Web locations</a><a href="#access">SSH access</a><a href="#network">Network</a><a href="#maintenance">Maintenance</a><a href="#deployment">Deployment</a></nav>
+<nav class="reference-index" aria-label="On this page"><a href="#machine">Machine</a><a href="#service">Applications</a><a href="#apt">Backports</a><a href="#nodejs">Node.js</a><a href="#services">Services</a><a href="#locations">Web locations</a><a href="#access">SSH access</a><a href="#network">Network</a><a href="#maintenance">Maintenance</a><a href="#deployment">Deployment</a></nav>
 <section id="machine" class="reference-section"><p class="eyebrow">THE WHOLE PLACE</p><h2>One machine.</h2><p>The file evaluates to one <code>machine</code>. Application files belong alongside it in the same repository. This example runs locally. On a server, keep the administrator keys and SSH listener from the generated file. Lists use a leading quote; constructors such as <code>application</code> and <code>firewall</code> are evaluated.</p>
 <pre class="install-code"><code>(machine
  :name "Maple"
  :release "trixie"
+ :data-volume (data-volume :size-gib 8)
  :firewall (firewall
             :incoming '((:tcp 22))
             :outgoing '(("deb.debian.org" :tcp 80 443)
@@ -24,11 +25,10 @@
                     :run '("./bin/website")
                     :port 8080)))</code></pre>
 <div class="reference-table"><table><thead><tr><th>Machine field</th><th>Meaning and default</th></tr></thead><tbody>
-<tr><td><code>:name</code></td><td>A visible, single-line display name. Bootstrap records it explicitly. Hearth uses its slug for the hostname and Git path. For example, <code>"Café &amp; Co."</code> becomes <code>cafe-co.git</code>. Omitting it preserves the existing name.</td></tr>
-<tr><td><code>:release</code></td><td>Debian codename, default <code>"trixie"</code>. Recognizes <code>"bookworm"</code> and <code>"trixie"</code>; supports an upgrade from Bookworm to Trixie.</td></tr>
+<tr><td><code>:name</code></td><td>A visible, single-line display name. Bootstrap records it explicitly. Hearth uses its slug for the hostname and Git path. For example, <code>"Café &amp; Co."</code> becomes <code>cafe-co.git</code>.</td></tr>
+<tr><td><code>:release</code></td><td>Bootstrap records the server’s Debian codename. Hearth supports <code>"bookworm"</code> and <code>"trixie"</code>, including upgrades from Bookworm to Trixie.</td></tr>
 <tr><td><code>:packages</code></td><td>List of Debian package names required by the machine, default empty. Hearth also installs the packages required by applications and services.</td></tr>
-<tr><td><code>:data-volume</code></td><td>One ext4 logical volume for Git, builds, application files and service data. The default 8 GiB volume uses a sparse file. Increase <code>:size-gib</code> to grow it. See <a href="backups.html">storage and backups</a>.</td></tr>
-<tr><td><code>:keep-releases</code></td><td>Number of completed releases retained per application, including the current one. Default 3.</td></tr>
+<tr><td><code>:data-volume</code></td><td>One ext4 logical volume for Git, builds, application files and service data. The default 8 GiB volume uses a sparse file. Increase <code>:size-gib</code> to grow it. See <a href="storage.html">storage and backups</a>.</td></tr>
 <tr><td><code>:repositories</code> and <code>:pins</code></td><td>Additional signed APT sources and ordered preferences. <a href="#apt">Select a backport</a>.</td></tr>
 <tr><td><code>:services</code></td><td>Named infrastructure providers. See <a href="#services">Services</a>.</td></tr>
 <tr><td><code>:applications</code></td><td>List of application objects, default empty. Names, HTTP ports, and public hostnames must be unique.</td></tr>
@@ -72,7 +72,30 @@
 (list (apt-pin '("tmux") :release "n=trixie-backports" :priority 990)
       (apt-pin '("*") :release "n=trixie-backports" :priority -1))</code></pre>
 <p>Choose one of <code>:release</code>, <code>:origin</code> or <code>:version</code> per pin. Verify candidates with <code>apt-cache policy tmux curl</code>. Remove extra repositories and pins before a Debian release change. <a href="https://github.com/ralt/hearth/blob/main/docs/operations.md#select-packages-from-additional-debian-repositories">Repository and pin details</a>.</p></section>
-<section id="services" class="reference-section"><p class="eyebrow">DATA AND CONNECTIONS</p><h2>Managed services.</h2><p>Declare services by name, then grant each application the connections it needs. Each service listens on a private Unix socket. Without a matching <code>:connects-to</code> entry the app cannot open it.</p>
+<section id="nodejs" class="reference-section">
+<p class="eyebrow">PACKAGE SOURCES</p><h2>Node.js from NodeSource.</h2>
+<p>For the latest Node.js 26 release, add <a href="https://github.com/nodesource/distributions">NodeSource’s Debian repository</a>. The <code>26.x</code> URL follows updates within that major version. To move to a newer <a href="https://nodejs.org/en/about/previous-releases">LTS release</a>, change the number in the URL.</p>
+<p>Run <code>sudo apt update</code> on the server to check access to Debian mirrors. If APT reports a timeout for <code>debian.map.fastly.net</code> over HTTPS, add <code>("debian.map.fastly.net" :tcp 443)</code> to <a href="#network">outgoing rules</a> and push that change first.</p>
+<p>Install <code>curl</code> and <code>gpg</code> if needed, then check the signing key’s fingerprint.</p>
+<pre class="install-code"><code>sudo apt install curl gpg
+curl -fsSLo nodesource.asc https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key
+gpg --show-keys --fingerprint nodesource.asc</code></pre>
+<p>Continue only if the fingerprint matches <code>6F71 F525 2828 41EE DAF8  51B4 2F59 B5F9 9B1B E0B4</code>.</p>
+<pre class="install-code"><code>sudo install -d -m 0755 /etc/apt/keyrings
+sudo install -m 0644 nodesource.asc /etc/apt/keyrings/nodesource.asc</code></pre>
+<p>In <code>hearth.lisp</code>, add <code>("deb.nodesource.com" :tcp 443)</code> to the firewall’s <a href="#network">outgoing rules</a>. Add these fields to <code>(machine …)</code> and push to <code>main</code>. Use one list per field.</p>
+<pre class="install-code"><code>:packages '("nodejs")
+:repositories
+(list (apt-repository
+       :uri "https://deb.nodesource.com/node_26.x"
+       :suite "nodistro"
+       :signed-by "/etc/apt/keyrings/nodesource.asc"))
+:pins
+(list (apt-pin '("nodejs") :origin "deb.nodesource.com" :priority 990)
+      (apt-pin '("*") :origin "deb.nodesource.com" :priority -1))</code></pre>
+<p>Only <code>nodejs</code> comes from NodeSource. Check the candidate with <code>apt-cache policy nodejs</code> and the installed version with <code>node --version</code>. If Node.js is already installed, upgrades wait for <a href="#maintenance">offline maintenance</a>.</p>
+</section>
+<section id="services" class="reference-section"><p class="eyebrow">DATA AND CONNECTIONS</p><h2>Managed services.</h2><p>Hearth currently manages PostgreSQL and Valkey. As support grows, new services can use the same pattern. Give each service a name and grant access with <code>:connects-to</code>. Each service listens on a private Unix socket.</p>
 <pre class="install-code"><code>:services
 (list (valkey "cache")
       (postgresql "db" :databases '("website")
@@ -125,7 +148,7 @@
 <pre class="install-code"><code>:maintenance (maintenance :start "04:00" :end "05:00"
                            :timezone "Europe/Paris")</code></pre>
 <p>Use 24-hour times and an IANA timezone. The start is included and the end excluded; windows may cross midnight. Defaults are 04:00–05:00 Europe/Paris, following daylight saving time. Equal start/end times are rejected. Missed windows wait until the next one.</p><p>Package checks run during the window, at most once per 24 hours. Hearth downloads upgrades and rechecks the window before rebooting into systemd’s offline update target. After installation, a second boot returns to normal service. New packages can install immediately if no installed package needs an upgrade. PostgreSQL major migrations require manual preparation.</p></section>
-<section id="deployment" class="reference-section"><p class="eyebrow">FROM A PUSH TO A RUNNING HOME</p><h2>Apply and inspect.</h2><p>A pre-receive hook checks candidate <code>main</code> configurations before accepting them: syntax, schema, public keys, source working directories, and an SSH-preserving firewall. It rejects invalid changes and deletion of <code>main</code>. Feature branches can contain unfinished work. Configuration is trusted administrator code, not a sandbox.</p><p>After acceptance, the controller builds and reconciles asynchronously. A successful push does not guarantee a successful deployment. Build and health failures appear in the operations view. A failed process activation attempts to restore the prior unit and release; it cannot reverse data migrations or package upgrades.</p>
+<section id="deployment" class="reference-section"><p class="eyebrow">FROM A PUSH TO A RUNNING HOME</p><h2>Apply and inspect.</h2><p>A pre-receive hook checks candidate <code>main</code> configurations before accepting them: syntax, schema, public keys, source working directories, and an SSH-preserving firewall. It rejects invalid changes and deletion of <code>main</code>. Feature branches can contain unfinished work. Configuration is trusted administrator code, not a sandbox.</p><p>Once Maple accepts a push, follow the build and health checks in the dashboard. If a replacement fails to start, Hearth tries to restart the last working release.</p><p>Hearth keeps the current and previous releases for each app. To undo a code change, run <code>git revert</code> and push to <code>main</code>. Hearth builds the new commit. This leaves data migrations and package upgrades in place.</p>
 <pre class="install-code"><code>ssh -N -L 127.0.0.1:7474:127.0.0.1:7474 root@YOUR-SERVER
 # Open http://127.0.0.1:7474
 

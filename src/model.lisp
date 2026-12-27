@@ -262,11 +262,11 @@
             :run run :port port :hostname hostname :tls tls :directory directory :locations locations))
 
 (defstruct (machine (:constructor %machine))
-  name release packages repositories pins applications services data-volume keep-releases maintenance administrators acme-email firewall ssh-protection
+  name release packages repositories pins applications services data-volume maintenance administrators acme-email firewall ssh-protection
   (acme-directory "https://acme-v02.api.letsencrypt.org/directory"))
 
 (defun machine (&key name (release "trixie") packages repositories pins services applications
-                     (data-volume (data-volume)) (keep-releases 3) (maintenance (maintenance)) (administrators nil administrators-supplied-p) acme-email
+                     (data-volume (data-volume)) (maintenance (maintenance)) (administrators nil administrators-supplied-p) acme-email
                      (firewall (firewall))
                      (ssh-protection (ssh-protection))
                      (acme-directory "https://acme-v02.api.letsencrypt.org/directory"))
@@ -274,16 +274,15 @@
     (error "Declare at least one administrator; an empty list would revoke all SSH access."))
   (validate-machine
    (%machine :name name :release release :packages packages :repositories repositories :pins pins :applications (mapcar #'copy-service applications)
-             :services services :data-volume data-volume :keep-releases keep-releases
+             :services services :data-volume data-volume
              :maintenance maintenance :administrators administrators :acme-email acme-email :firewall firewall
              :ssh-protection ssh-protection
              :acme-directory acme-directory)))
 
 (defun validate-machine (machine)
   (unless (typep machine 'machine) (error "Configuration must return a MACHINE."))
-  (unless (and (equal (machine-data-volume machine) (apply #'data-volume (machine-data-volume machine)))
-               (typep (machine-keep-releases machine) '(integer 1 1000)))
-    (error "Invalid volume or release retention."))
+  (unless (equal (machine-data-volume machine) (apply #'data-volume (machine-data-volume machine)))
+    (error "Invalid data volume."))
   (unless (every #'provider-p (machine-services machine))
     (error "Use :applications for application code. :services accepts infrastructure providers."))
   (let ((users (mapcar #'service-user (machine-applications machine))))
@@ -386,7 +385,7 @@
     (list :name (machine-name machine) :release (machine-release machine)
           :packages (sort (copy-list (machine-packages machine)) #'string<)
           :repositories (machine-repositories machine) :pins (machine-pins machine)
-          :data-volume (machine-data-volume machine) :keep-releases (machine-keep-releases machine)
+          :data-volume (machine-data-volume machine)
           :services (mapcar #'provider-data (machine-services machine))
           :applications (mapcar #'service-data
                             (sort (copy-list (machine-applications machine)) #'string< :key #'service-name))

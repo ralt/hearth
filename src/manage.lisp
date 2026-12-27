@@ -150,13 +150,16 @@
     (error (condition) (stop-management) (stop-server) (error condition)))
   *http-server*)
 
+(defun bootstrap-data-volume ()
+  (or *bootstrap-volume* (data-volume)))
+
 (defun initial-machine-configuration (name release ports &optional keys)
   (format nil "(in-package :hearth-user)~%~%;; List the domains your apps and Debian tools need under :outgoing.~%(machine :name ~S :release ~S~%~A~A :firewall (firewall :incoming '(~{(:tcp ~D)~^ ~})~%                     :outgoing '((\"deb.debian.org\" :tcp 80 443)~%                                 (\"security.debian.org\" :tcp 443)~%                                 (\"debian.pool.ntp.org\" :udp 123))))~%"
-          name release (if *bootstrap-volume*
-                           (let ((*print-case* :downcase))
-                             (format nil " :data-volume (data-volume ~S ~S~@[ :backup (s3 ~{~S ~S~^ ~})~])~%"
-                                     (first *bootstrap-volume*) (second *bootstrap-volume*)
-                                     (getf *bootstrap-volume* :backup))) "")
+          name release
+          (let ((volume (bootstrap-data-volume))
+                (*print-case* :downcase))
+            (format nil " :data-volume (data-volume ~S ~S~@[ :backup (s3 ~{~S ~S~^ ~})~])~%"
+                    (first volume) (second volume) (getf volume :backup)))
           (if keys (format nil " :administrators '~S~%" keys) "") ports))
 
 (defun bootstrap-repository (root repository name release &optional keys)
@@ -191,7 +194,7 @@
       (install-helpers)
       (install-new-packages '("lvm2" "e2fsprogs" "python3" "git" "curl" "ca-certificates" "sbcl" "build-essential" "libssl-dev"
                                        "nftables" "dnsmasq-base" "fail2ban" "python3-systemd" "openssh-server")))
-    (bootstrap-volume root (or *bootstrap-volume* (data-volume)))
+    (bootstrap-volume root (bootstrap-data-volume))
     (unless (probe-file (merge-pathnames "HEAD" repository)) (initialize-repository repository))
     (let* ((*apply-root* root))
       (setf machine (bootstrap-repository root repository name (os-release-value "VERSION_CODENAME") (public-key-lines public-keys)))

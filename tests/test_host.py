@@ -77,14 +77,28 @@ class HostTests(unittest.TestCase):
             base = Path(tmp) / "deployments" / "app"
             data = Path(tmp) / "applications" / "app" / "current"
             data.mkdir(parents=True)
-            for name in ("a" * 64, "b" * 64):
-                release = base / "releases" / name
+
+            def build(letter):
+                release = base / "releases" / (letter * 64)
                 release.mkdir(parents=True)
-                (release.parent / ("." + name + ".built")).touch()
-            volume.finish_release("app", "a" * 64, "1")
+                (release.parent / ("." + release.name + ".built")).touch()
+                return release
+
+            first = build("a")
+            volume.finish_release("app", first.name)
+            self.assertEqual((base / "current").resolve(strict=True), first)
+            self.assertFalse((base / "previous").is_symlink())
+            second = build("b")
+            volume.finish_release("app", second.name)
+            failed = build("c")  # Built, but never activated.
+            third = build("d")
+            volume.finish_release("app", third.name)
+            volume.finish_release("app", third.name)  # Restart.
             self.assertTrue(data.is_dir())
-            self.assertFalse(release.exists())
-            self.assertEqual((base / "current").resolve().name, "a" * 64)
+            self.assertFalse(first.exists())
+            self.assertFalse(failed.exists())
+            self.assertEqual((base / "current").resolve(strict=True), third)
+            self.assertEqual((base / "previous").resolve(strict=True), second)
 
     def test_live_install_guard(self):
         inventory = "libdemo installed\nremoved config-files\n"

@@ -5,6 +5,7 @@
 (machine
  :name "Maple"
  :release "trixie"
+ :data-volume (data-volume :size-gib 8)
  :firewall (firewall
             :incoming '((:tcp 22))
             :outgoing '(("deb.debian.org" :tcp 80 443)
