@@ -296,7 +296,7 @@ ExecStart=/usr/bin/python3 /usr/local/lib/hearth/offline.py apply
     (setf (machine-administrators machine) nil
           (machine-name machine) nil
           (machine-firewall machine) (firewall :incoming '((:tcp 22))
-                                              :outgoing '((:udp 53) (:tcp 53) (:tcp 80) (:tcp 443)))
+                                              :outgoing nil)
           (getf (machine-data-volume machine) :backup) nil)
     (dolist (app (machine-applications machine))
       (setf (service-tls app) :off)

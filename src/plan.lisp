@@ -6,7 +6,7 @@
 (defun required-packages (machine)
   (sort (remove-duplicates
          (append (copy-list (machine-packages machine))
-                 '("nftables" "fail2ban" "python3-systemd" "openssh-server")
+                 '("nftables" "dnsmasq-base" "fail2ban" "python3-systemd" "openssh-server")
                  (when (getf (machine-data-volume machine) :backup) '("python3-boto3"))
                  (when (machine-services machine) '("acl"))
                  (loop for provider in (machine-services machine)

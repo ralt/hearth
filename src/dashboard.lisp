@@ -96,7 +96,7 @@
                                                                  (t "unknown")))))))
 
 (defun dashboard-rule (rule)
-  (json-object "protocol" (string-downcase (symbol-name (first rule))) "port" (second rule)))
+  (json-object "protocol" (string-downcase (symbol-name (first rule))) "port" (second rule) "host" (third rule)))
 
 (defun dashboard-configuration (machine runtime journal)
   (when machine

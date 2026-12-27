@@ -56,7 +56,7 @@
   (let ((working (if (equal "." (service-directory service)) release-root
                      (merge-pathnames (uiop:ensure-directory-pathname (service-directory service)) release-root))))
    (with-output-to-string (stream)
-    (format stream "[Unit]~%Description=Hearth application ~A~%After=network.target hearth-firewall.service~%Requires=hearth-firewall.service~%AssertPathIsMountPoint=/srv/hearth~%" (service-name service))
+    (format stream "[Unit]~%Description=Hearth application ~A~%After=network.target hearth-dns.service~%Requires=hearth-dns.service~%AssertPathIsMountPoint=/srv/hearth~%" (service-name service))
     (dolist (unit (append '("hearth-data.service") (service-requires service)
                           (mapcar (lambda (spec) (provider-unit (connection-name spec))) (service-connects-to service))))
       (format stream "Requires=~A~%After=~A~%" unit unit))

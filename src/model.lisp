@@ -15,16 +15,25 @@
 
 (defstruct (firewall (:constructor %firewall)) incoming outgoing)
 
-(defun firewall-rules-p (rules)
+(defun firewall-address-family (host)
+  (when (and (single-line-p host) (plusp (length host)))
+    (cond ((and (every (lambda (c) (find c "0123456789.")) host)
+                (ignore-errors (sb-bsd-sockets:make-inet-address host))) "ip")
+          ((and (find #\: host) (every (lambda (c) (find c "0123456789abcdef:")) host)
+                (ignore-errors (sb-bsd-sockets:make-inet6-address host))) "ip6"))))
+
+(defun firewall-rules-p (rules &optional outgoing)
   (and (listp rules)
-       (every (lambda (rule) (and (listp rule) (= 2 (length rule))
+       (every (lambda (rule) (and (listp rule) (= (if outgoing 3 2) (length rule))
+                                 (or (not outgoing) (domain-name-p (third rule))
+                                     (firewall-address-family (third rule)))
                                  (member (first rule) '(:tcp :udp))
                                  (typep (second rule) '(integer 1 65535)))) rules)))
 
 (defun firewall (&key incoming outgoing)
-  "Default deny in both directions. Each opening is a (protocol port) pair."
-  (unless (and (firewall-rules-p incoming) (firewall-rules-p outgoing))
-    (error "Firewall openings must be lists of (:tcp PORT) or (:udp PORT)."))
+  "Outbound rules specify a protocol, destination port and DNS name or IP."
+  (unless (and (firewall-rules-p incoming) (firewall-rules-p outgoing t))
+    (error "Use (PROTOCOL PORT) for incoming and (PROTOCOL PORT HOST) for outgoing rules."))
   (%firewall :incoming (remove-duplicates (copy-tree incoming) :test #'equal)
              :outgoing (remove-duplicates (copy-tree outgoing) :test #'equal)))
 
@@ -282,7 +291,7 @@
   (unless (typep (machine-ssh-protection machine) 'ssh-protection) (error "Invalid SSH protection policy."))
   (unless (and (typep (machine-firewall machine) 'firewall)
                (firewall-rules-p (firewall-incoming (machine-firewall machine)))
-               (firewall-rules-p (firewall-outgoing (machine-firewall machine))))
+               (firewall-rules-p (firewall-outgoing (machine-firewall machine)) t))
     (error "Invalid firewall policy."))
   (validate-apt-policy machine)
   (unless (every #'package-name-p (machine-packages machine)) (error "Invalid system packages."))

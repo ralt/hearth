@@ -4,7 +4,7 @@
 ;; constructing it performs no package installation or service activation.
 (machine
  :firewall (firewall :incoming '((:tcp 22) (:tcp 80) (:tcp 443))
-                     :outgoing '((:udp 53) (:tcp 53) (:tcp 80) (:tcp 443) (:udp 123)))
+                     :outgoing '((:tcp 80 "deb.debian.org") (:tcp 443 "deb.debian.org") (:tcp 443 "security.debian.org") (:udp 123 "debian.pool.ntp.org")))
  :acme-email "you@example.com"
  :release "trixie"
  :packages '("ca-certificates" "git")

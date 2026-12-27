@@ -120,7 +120,7 @@ def provision_guest(args, binary):
         ssh("cat >/usr/local/bin/hearth && chmod 755 /usr/local/bin/hearth", stdin=stream, check=True)
     ssh("set -e; cloud-init status --wait || test $? = 2; "
         "export DEBIAN_FRONTEND=noninteractive; apt-get update --error-on=any; "
-        "apt-get install -y --no-upgrade git curl lvm2 e2fsprogs nftables fail2ban python3-systemd; "
+        "apt-get install -y --no-upgrade git curl lvm2 e2fsprogs nftables dnsmasq-base fail2ban python3-systemd; "
         "install -d /etc/hearth; touch /etc/hearth/local; hearth local-storage "
         + ("restore" if args.backup else "fresh"), check=True)
     if args.source or not args.backup:

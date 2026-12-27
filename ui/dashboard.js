@@ -59,7 +59,7 @@ function renderDeclarations(config){
   updateLogLink();
   if(!config){$('machine-config').innerHTML=panel('Waiting for a first push.','No machine configuration has been loaded.','<p class="empty">The VM’s repository will describe the place.</p>');return;}
   const firewall=config.firewall, protection=config.protection, window=config.maintenance;
-  const ruleTags=rules=>rules.length?`<div class="tags">${rules.map(rule=>tag(`${rule.protocol.toUpperCase()} ${rule.port}`)).join('')}</div>`:'<span class="subtle">No new application connections allowed</span>';
+  const ruleTags=rules=>rules.length?`<div class="tags">${rules.map(rule=>tag(`${rule.protocol.toUpperCase()} ${rule.port}${rule.host?' · '+rule.host:''}`)).join('')}</div>`:'<span class="subtle">No new application connections allowed</span>';
   $('machine-config').innerHTML=
     panel('A place of its own.','The desired machine, as declared in Git.',`<dl class="detail-list">${detail('Name',config.name || 'Preserve the bootstrap name')}${detail('Debian release',config.release)}${row('System packages',tags(config.packages))}${row('Managed services',tags(config.services.map(db=>db.name+' · '+db.type)))}${detail('Observed OS',state.os)}${detail('Hostname',state.hostname)}${detail('Kernel',state.kernel)}</dl>`)+
     panel('When the house is quiet.','Disruptive maintenance and reboots use this window.',`<dl class="detail-list">${detail('Hours',`${window.start}–${window.end}`)}${detail('Timezone',window.timezone)}${row('Window now','<span id="window-state"></span>')}${row('Next window','<span id="next-window"></span>')}</dl><p class="policy-note">Routine Debian updates and major upgrades share the same care. A reboot rechecks the window before it happens.</p>`)+

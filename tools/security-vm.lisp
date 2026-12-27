@@ -40,9 +40,9 @@
 (defun network-fixture (open)
   (let ((text (routing-fixture nil)))
     (if open
-        (cl-ppcre:regex-replace "\\(:tcp 443\\)"
+        (cl-ppcre:regex-replace "\\(:tcp 443 \"deb.debian.org\"\\)"
                                (cl-ppcre:regex-replace "\\(:tcp 22\\)" text "(:tcp 22) (:tcp 19080)")
-                               "(:tcp 443) (:tcp 19081)") text)))
+                               "(:tcp 443 \"deb.debian.org\") (:tcp 19081 \"192.0.2.2\") (:tcp 19081 \"fd42:6865:6172::2\")") text)))
 
 (fiveam:in-suite vm-integration)
 (fiveam:test secured-vm
