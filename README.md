@@ -15,7 +15,7 @@ it and the packages they use.
 libraries and programs that ship together. Hearth builds your code against
 the same system libraries. A fix to OpenSSL can reach your website and the
 other programs that load it through a single Debian package update.
-[See how it works](https://margaine.com/hearth/debian.html).
+[See how it works](https://margaine.com/hearth/idea.html#debian).
 
 ## Try Maple locally
 
