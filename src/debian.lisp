@@ -26,6 +26,7 @@
                       (second fields)) packages))))
     (list :name (string-trim '(#\Space #\Newline #\Return) (uiop:read-file-string #P"/etc/hostname"))
           :release (os-release-value "VERSION_CODENAME")
+          :apt-policy (observed-apt-policy)
           :packages (sort packages #'string< :key #'first)
           :applications nil :reboot-required (not (null (probe-file #P"/run/reboot-required"))))))
 

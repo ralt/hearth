@@ -211,10 +211,10 @@
             :run run :port port :hostname hostname :tls tls :directory directory :locations locations))
 
 (defstruct (machine (:constructor %machine))
-  name release packages applications services data-volume keep-releases maintenance administrators acme-email firewall ssh-protection
+  name release packages repositories pins applications services data-volume keep-releases maintenance administrators acme-email firewall ssh-protection
   (acme-directory "https://acme-v02.api.letsencrypt.org/directory"))
 
-(defun machine (&key name (release "trixie") packages services applications
+(defun machine (&key name (release "trixie") packages repositories pins services applications
                      (data-volume (data-volume)) (keep-releases 3) (maintenance (maintenance)) (administrators nil administrators-supplied-p) acme-email
                      (firewall (firewall))
                      (ssh-protection (ssh-protection))
@@ -222,7 +222,7 @@
   (when (and administrators-supplied-p (null administrators))
     (error "Declare at least one administrator; an empty list would revoke all SSH access."))
   (validate-machine
-   (%machine :name name :release release :packages packages :applications (mapcar #'copy-service applications)
+   (%machine :name name :release release :packages packages :repositories repositories :pins pins :applications (mapcar #'copy-service applications)
              :services services :data-volume data-volume :keep-releases keep-releases
              :maintenance maintenance :administrators administrators :acme-email acme-email :firewall firewall
              :ssh-protection ssh-protection
@@ -257,6 +257,7 @@
                (firewall-rules-p (firewall-incoming (machine-firewall machine)))
                (firewall-rules-p (firewall-outgoing (machine-firewall machine))))
     (error "Invalid firewall policy."))
+  (validate-apt-policy machine)
   (unless (every #'package-name-p (machine-packages machine)) (error "Invalid system packages."))
   (unless (and (single-line-p (machine-acme-directory machine))
                (uiop:string-prefix-p "https://" (machine-acme-directory machine))
@@ -332,6 +333,7 @@
   (let ((window (machine-maintenance machine)))
     (list :name (machine-name machine) :release (machine-release machine)
           :packages (sort (copy-list (machine-packages machine)) #'string<)
+          :repositories (machine-repositories machine) :pins (machine-pins machine)
           :data-volume (machine-data-volume machine) :keep-releases (machine-keep-releases machine)
           :services (mapcar #'provider-data (machine-services machine))
           :applications (mapcar #'service-data

@@ -52,7 +52,11 @@
         (add :protect-ssh "ssh" :policy (ssh-protection-data (machine-ssh-protection machine))))
       (when (administrators-needed-p machine (getf observed :administrators))
         (add :configure-administrators "ssh" :public-keys (length (machine-administrators machine))))
+      (unless (equal (desired-apt-policy machine) (getf observed :apt-policy))
+        (add :configure-apt "system" :repositories (machine-repositories machine) :pins (machine-pins machine)))
       (when release-change
+        (when (or (getf observed :apt-policy) (desired-apt-policy machine))
+          (push "Remove extra APT repositories and pins in a separate deployment before changing Debian releases." blockers))
         (unless (and (equal current "bookworm") (equal target "trixie"))
           (push (format nil "Unsupported release transition: ~A to ~A." current target) blockers))
         (add :upgrade-release target :offline t :from current :disruptive t :deferred (not open)

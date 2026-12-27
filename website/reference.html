@@ -32,6 +32,7 @@
 <tr><td><code>:packages</code></td><td>List of Debian package names required by the machine, default empty. Service packages are added to these.</td></tr>
 <tr><td><code>:data-volume</code></td><td>One ext4 logical volume for Git, builds, application files and service data. Defaults to an 8 GiB sparse image. See <a href="backups.html">storage and backups</a>.</td></tr>
 <tr><td><code>:keep-releases</code></td><td>Number of completed releases retained per application, including the current one. Default 3.</td></tr>
+<tr><td><code>:repositories</code> and <code>:pins</code></td><td>Additional signed APT sources and ordered preferences. <a href="#apt">Select a backport</a>.</td></tr>
 <tr><td><code>:services</code></td><td>Named infrastructure providers. See <a href="#postgres">PostgreSQL</a>.</td></tr>
 <tr><td><code>:applications</code></td><td>List of application objects, default empty. Names, HTTP ports, and public hostnames must be unique.</td></tr>
 <tr><td><code>:administrators</code></td><td>List of complete SSH public-key entries, imported by bootstrap. Manages root and Git access together. An explicitly empty list is rejected.</td></tr>
@@ -63,6 +64,17 @@
  :directory "jobs/processor"
  :packages '("python3")
  :run '("/usr/bin/python3" "worker.py" "--data-dir" "/srv/hearth/applications/worker"))</code></pre><p>Standard output and error go to the system journal. Processes restart on failure after three seconds. One-shot tasks, schedules, secret injection, custom health paths, and database migration recipes are not implemented in this preview.</p></section>
+<section id="apt" class="reference-section"><p class="eyebrow">PACKAGE SOURCES</p><h2>One package from backports.</h2><p>Request tmux and give its backport priority 990. The second pin excludes other packages from that suite, including dependencies.</p>
+<pre class="install-code"><code>:packages '("tmux")
+:repositories
+(list (apt-repository
+       :uri "https://deb.debian.org/debian"
+       :suite "trixie-backports"
+       :signed-by "/usr/share/keyrings/debian-archive-keyring.gpg"))
+:pins
+(list (apt-pin '("tmux") :release "n=trixie-backports" :priority 990)
+      (apt-pin '("*") :release "n=trixie-backports" :priority -1))</code></pre>
+<p>Choose one of <code>:release</code>, <code>:origin</code> or <code>:version</code> per pin. Verify candidates with <code>apt-cache policy tmux curl</code>. Remove extra repositories and pins before a Debian release change. <a href="https://github.com/ralt/hearth/blob/main/docs/operations.md#select-packages-from-additional-debian-repositories">Repository and pin details</a>.</p></section>
 <section id="postgres" class="reference-section"><p class="eyebrow">DATA AND CONNECTIONS</p><h2>PostgreSQL.</h2><p>Declare a cluster in <code>:services</code> and connect an application by name. This example gives the website a local database.</p>
 <pre class="install-code"><code>:services
 (list (postgresql "db" :databases '("website")

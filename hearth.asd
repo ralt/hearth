@@ -2,10 +2,11 @@
   :description "A live Common Lisp caretaker for a Debian machine."
   :version "0.4.2"
   :license "GPL-3.0-only"
-  :depends-on ("uiop" "hunchentoot" "local-time" "swank" "sb-posix" "sb-bsd-sockets")
+  :depends-on ("uiop" "cl-ppcre" "hunchentoot" "local-time" "swank" "sb-posix" "sb-bsd-sockets")
   :serial t
   :components ((:file "src/package")
                (:file "src/model")
+               (:file "src/repositories")
                (:file "src/maintenance")
                (:file "src/plan")
                (:file "src/debian")

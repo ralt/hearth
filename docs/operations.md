@@ -360,6 +360,48 @@ journalctl -u hearth-example.service -f
 journalctl -u hearth-example.service --since today --output short-iso > example.log
 ```
 
+## Select packages from additional Debian repositories
+
+Declare `:repositories` and `:pins` on the machine. Package requests can live
+on the machine or an application. Pins select versions without requesting an
+installation. For example, take only tmux from Trixie backports.
+
+```lisp
+:packages '("tmux")
+:repositories
+(list (apt-repository :uri "https://deb.debian.org/debian"
+                      :suite "trixie-backports"
+                      :signed-by "/usr/share/keyrings/debian-archive-keyring.gpg"))
+:pins
+(list (apt-pin '("tmux") :release "n=trixie-backports" :priority 990)
+      (apt-pin '("*") :release "n=trixie-backports" :priority -1))
+```
+
+Check `apt-cache policy tmux curl`. The specific record prefers the backport
+for tmux. The negative record excludes other backports, even dependencies.
+Add any needed exceptions explicitly. An unavailable backport can leave the
+stable version as the candidate. Changing a pin does not remove packages.
+
+Sources use deb822 with `:components '("main")` by default. Flat suites end
+in a slash and require `:components nil`. For `:signed-by`, give a readable
+keyring in `/usr/share/keyrings/` or `/etc/apt/keyrings/`, or supply the
+ASCII-armored public key as a multiline string. External keyrings must exist
+on every fresh guest before use. Verify the key before trusting a repository.
+Allow the repository host through the firewall for APT's download user.
+
+Choose one selector per pin, such as `:release "o=Debian,n=trixie"`,
+`:origin "packages.example.org"` or `:version "2.*"`. Order matters. Follow
+[APT preferences](https://manpages.debian.org/trixie/apt/apt_preferences.5.en.html)
+for matching and priority rules. Use nonzero integer priorities. Avoid
+priorities above 1000 unless you understand downgrade behavior.
+
+Hearth manages `/etc/apt/sources.list.d/hearth-extra.sources` and
+`/etc/apt/preferences.d/hearth.pref`. It refreshes indexes after changes and
+restores the previous files if the refresh fails. Installed package upgrades
+still wait for offline maintenance. Remove extra sources and pins in a separate
+successful deployment before changing Debian releases. Reintroduce compatible
+sources after the transition.
+
 ## Maintenance and release upgrades
 
 Normal maintenance defaults to **04:00–05:00 Europe/Paris**. Set the timezone

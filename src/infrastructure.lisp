@@ -319,6 +319,7 @@ WantedBy=timers.target
                                          (mapcar #'first (getf (observe-debian) :packages)) :test #'equal)))
            (unless (equal (machine-release machine) (os-release-value "VERSION_CODENAME"))
              (error "Guest image and configuration release must match."))
+           (reconcile-apt-policy machine)
            (when (machine-services machine) (disable-automatic-cluster))
            (when missing (install-new-packages missing)))))
   0)
@@ -326,6 +327,7 @@ WantedBy=timers.target
 (defun verify-machine (machine)
   "Check installed packages, providers and each running application's mount namespace."
   (verify-volume (machine-data-volume machine))
+  (unless (equal (desired-apt-policy machine) (observed-apt-policy)) (error "APT repository or pin drift."))
   (let ((missing (set-difference (required-packages machine) (mapcar #'first (getf (observe-debian) :packages))
                                  :test #'equal)))
     (when missing (error "Missing packages: ~{~A~^ ~}" missing)))
