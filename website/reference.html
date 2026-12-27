@@ -39,9 +39,9 @@
 <tr><td><code>:acme-email</code></td><td>Contact address required when any public application uses automatic HTTPS.</td></tr>
 <tr><td><code>:acme-directory</code></td><td>HTTPS ACME endpoint, default <code>https://acme-v02.api.letsencrypt.org/directory</code>. Can select a staging or private authority.</td></tr>
 </tbody></table></div></section>
-<section id="service" class="reference-section"><p class="eyebrow">ROOM FOR YOUR APPLICATIONS</p><h2>Applications and workers.</h2><p>An application builds from the repository and runs directly on Debian under its own system account. It uses Debian packages and shared libraries. A static-only website needs no application process.</p>
+<section id="service" class="reference-section"><p class="eyebrow">ROOM FOR YOUR APPLICATIONS</p><h2>Applications and workers.</h2><p>You can run several websites and workers on one machine. Give each application a unique name in <code>hearth.lisp</code>. Hearth gives it a dedicated system account and a writable directory at <code>/srv/hearth/applications/&lt;name&gt;/</code>. Its release stays read-only.</p>
 <div class="reference-table"><table><thead><tr><th>Application field</th><th>Meaning and default</th></tr></thead><tbody>
-<tr><td>First argument</td><td>Unique name, such as <code>"website"</code>. Lowercase letters, digits, and hyphens; start with a letter. Unit name: <code>hearth-website.service</code>.</td></tr>
+<tr><td>First argument</td><td>Choose a name starting with a lowercase letter. Use lowercase letters, digits and hyphens. For example, <code>(application "shop" …)</code> gets <code>/srv/hearth/applications/shop/</code>.</td></tr>
 <tr><td><code>:user</code></td><td>Build and runtime account, defaults to the application name. Each application gets a dedicated system user with no login shell. Sharing users and reusing unmanaged accounts are rejected. <code>git</code> is reserved for repository transport.</td></tr>
 <tr><td><code>:directory</code></td><td>Working directory for both build and runtime, default <code>"."</code> (repository root). Relative to the release, must exist in Git, and cannot escape through parent traversal or a symlink.</td></tr>
 <tr><td><code>:packages</code></td><td>Debian packages needed to build and run, default empty. Language dependencies require explicit build commands.</td></tr>
@@ -107,7 +107,7 @@ sudo install -m 0644 nodesource.asc /etc/apt/keyrings/nodesource.asc</code></pre
         :run '("./start")))</code></pre>
 <p><strong>Valkey</strong> stores key-value data on the volume with append-only persistence. On Debian 13, connect using <code>VALKEY_SOCKET</code>. This example sets it to <code>/run/hearth-cache/valkey.sock</code>.</p>
 <p><strong>PostgreSQL</strong> uses peer authentication. Hearth supplies <code>PGHOST</code>, <code>PGPORT</code>, <code>PGDATABASE</code> and <code>PGUSER</code>. The socket is under <code>/run/hearth-db</code>. The default database name is the application name. To choose another declared database, use <code>:connects-to '(("db" :database "shop" :user "website"))</code>. Each app can use one set of PostgreSQL variables. Roles must match the Unix user.</p>
-<p>The website owns <code>/srv/hearth/applications/website/</code>. Create files and subdirectories there freely. The release working directory stays read-only. See <a href="local.html">local development</a> to try changes against a private copy.</p></section>
+<p>Try changes against a private copy with <a href="local.html">local development</a>.</p></section>
 <section id="locations" class="reference-section"><p class="eyebrow">A SIMPLE FRONT DOOR</p><h2>Web locations.</h2><p>Debian’s Nginx serves public HTTP and HTTPS. Locations map directly to prefix <code>location</code> blocks, using either <code>root</code> or a proxy to the application’s loopback port. Paths begin and end with <code>/</code>; the longest matching prefix wins.</p>
 <pre class="install-code"><code>;; Static files only. No :run or :port required.
 (application "docs"
@@ -152,7 +152,7 @@ sudo install -m 0644 nodesource.asc /etc/apt/keyrings/nodesource.asc</code></pre
 <pre class="install-code"><code>ssh -N -L 127.0.0.1:7474:127.0.0.1:7474 root@YOUR-SERVER
 # Open http://127.0.0.1:7474
 
-# On the VM:
+# On the VM, replace website with your application name.
 journalctl -u hearth-website.service -f
-systemctl show hearth-website.service -p User -p WorkingDirectory</code></pre><p>The operations page exports the latest 1,000 journal entries per declared application. Static-only sites use the shared Nginx service journal; access/error logs live under <code>/var/log/nginx/</code>. For live editing through the included localhost-only Swank server, see the <a href="https://github.com/ralt/hearth/blob/main/docs/operations.md#live-workshop">operations guide</a>.</p><p><a class="text-link" href="https://github.com/ralt/hearth/blob/main/docs/operations.md">More application examples and operations details</a></p></section>
+systemctl show hearth-website.service -p User -p WorkingDirectory</code></pre><p>Apps with a run command use <code>hearth-&lt;name&gt;.service</code>. Static-only sites need no application process. The operations page exports the latest 1,000 journal entries per declared application. Static-only sites use the shared Nginx service journal; access/error logs live under <code>/var/log/nginx/</code>. For live editing through the included localhost-only Swank server, see the <a href="https://github.com/ralt/hearth/blob/main/docs/operations.md#live-workshop">operations guide</a>.</p><p><a class="text-link" href="https://github.com/ralt/hearth/blob/main/docs/operations.md">More application examples and operations details</a></p></section>
 </main><footer class="site-footer shell project-footer"><a class="brand" href="index.html"><img src="assets/hearth.svg" alt="" width="28" height="32">hearth<span class="brand-period">.</span></a><p>Independent by design. Debian at heart.</p><a href="install.html">Find your way home.</a></footer></body></html>

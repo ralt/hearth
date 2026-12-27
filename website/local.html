@@ -9,7 +9,7 @@
   cloud-image-utils genisoimage openssh-client git curl
 export PATH="$PWD/build:$PATH"</code></pre><p>Run as your regular user. This starts Maple with the example from the repository.</p><pre class="install-code"><code>hearth local up --source examples
 hearth local ssh</code></pre><p>For your own application, run <code>hearth local up</code> from the Git checkout containing <code>hearth.lisp</code>. Hearth copies tracked files and non-ignored untracked files, including uncommitted changes.</p></section>
-<section class="reference-section"><p class="eyebrow">02 / INSIDE THE VM</p><h2>Check the website.</h2><p>The example reports which versions of glibc and OpenSSL it uses. Check the process and its writable directory, then return to your workstation.</p><pre class="install-code"><code>hearth verify /root/source/hearth.lisp
+<section class="reference-section"><p class="eyebrow">02 / INSIDE THE VM</p><h2>Check your app.</h2><p>Maple’s example app is named <code>website</code> and listens on port <code>8080</code>. For your own app, substitute its name and port below.</p><pre class="install-code"><code>hearth verify /root/source/hearth.lisp
 curl -fsS http://127.0.0.1:8080/
 journalctl -u hearth-website -n 20
 ls -ld /srv/hearth/applications/website

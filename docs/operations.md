@@ -373,7 +373,7 @@ rejected. All listeners remain localhost-only.
 This screenshot comes from the running disposable VM after its Debian 12 to 13
 upgrade. Its measurements are real; the interface does not generate demo data.
 
-Read `/logs?service=website`, or download
+For an app named `website`, read `/logs?service=website` or download
 `/logs?service=website&download=1`. Exports contain the latest 1,000 journal
 entries for that application. They are real journal output, not the
 illustrated dashboard on the marketing site.

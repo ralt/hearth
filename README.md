@@ -11,17 +11,15 @@ Hearth runs your applications on a Debian VM you administer. The VM hosts
 its own Git repository. Push to `main` to change the code, the services beside
 it and the packages they use.
 
-**Why a distribution?** Debian maintainers coordinate the versions of tools,
-libraries and programs that ship together. Hearth builds your code against
-the same system libraries. A fix to OpenSSL can reach your website and the
-other programs that load it through a single Debian package update.
+**Why Debian?** Debian’s maintainers bring software from many projects
+together and care for it as one system. Hearth follows that philosophy
+by managing your apps, services and Debian packages together.
 [See how it works](https://margaine.com/hearth/idea.html#debian).
 
 ## Try Maple locally
 
-Maple is a small example machine. Its website reports the glibc and OpenSSL
-versions it was built with and the versions it uses at runtime. On a Debian
-13 amd64 workstation, run these commands from the Hearth checkout.
+Maple is an example Debian server running a small website. On a Debian 13
+amd64 workstation, run these commands from the Hearth checkout.
 
 ```sh
 sudo apt install sbcl curl git make libssl-dev python3 python3-boto3 \
@@ -32,7 +30,7 @@ make build
 ./build/hearth local ssh
 ```
 
-Inside the VM, check the website and its permissions.
+Inside the VM, check the example app named `website` and its permissions.
 
 ```sh
 curl -fsS http://127.0.0.1:8080/
@@ -76,8 +74,8 @@ the tunnel to follow the build, check application health and read the logs.
 
 ## Run the machine
 
-- **Applications** run as dedicated Unix users. The website can write anywhere
-  under `/srv/hearth/applications/website/`. Its release stays read-only.
+- **Applications** each run as a dedicated Unix user and own a writable
+  directory at `/srv/hearth/applications/<name>/`. Releases stay read-only.
 - **Services** such as Valkey and PostgreSQL use private sockets. Grant access
   with [`:connects-to`](docs/operations.md#connect-to-a-managed-service).
 - **Network access** names the destinations applications can reach. For

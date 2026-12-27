@@ -111,7 +111,8 @@ the successfully deployed commit. Package versions are evidence for recovery.
 A fresh installation can resolve newer versions, triggering new builds.
 
 Inside the guest, compare the recorded revision with the checkout and test
-a known application file or service record.
+a known application file or service record. Replace `website` with the name
+of the application you want to check.
 
 ```sh
 cat /srv/hearth/deployments/active.json

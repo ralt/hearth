@@ -20,11 +20,12 @@ sudo -u git git --git-dir=/srv/hearth/repository.git rev-parse main refs/hearth/
 Hearth records the successful deployment under `/srv/hearth/deployments/`.
 The active Git reference keeps that source available for a rebuild.
 
-## Where should a website write?
+## Where should an application write?
 
-Use `/srv/hearth/applications/website/` for uploads, indexes and other
-persistent files. The website's dedicated Unix user can write anywhere
-in that directory. Its systemd unit makes the release and the system
+Each application owns `/srv/hearth/applications/<name>/` for uploads, indexes
+and other persistent files. Two apps named `shop` and `blog` get separate
+directories even when both serve websites. Each app’s systemd unit
+makes its release and the system
 read-only and gives it private temporary storage. Files in temporary
 storage can disappear when the service stops.
 
