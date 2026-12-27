@@ -46,7 +46,7 @@
           do (unless entry
                (setf entry (list host protocol))
                (push entry destinations))
-             (setf (cddr entry) (sort (union (cddr entry) (copy-list ports)) #'<)))
+             (setf (cddr entry) (sort (remove-duplicates (append ports (cddr entry))) #'<)))
     (%firewall :incoming (remove-duplicates (copy-tree incoming) :test #'equal)
                :outgoing (sort destinations
                                (lambda (a b)
