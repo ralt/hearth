@@ -2,14 +2,17 @@
 
 Hearth manages a dedicated VM for trusted administrators. Its firewall denies
 new incoming connections, non-root outgoing connections, and forwarding by default,
-for IPv4 and IPv6. Openings belong in the machine's Git configuration:
+for IPv4 and IPv6. Suppose Maple’s website needs an HTTPS API at
+`api.example.org`. Add the domain to the machine’s outgoing destinations.
 
 ```lisp
 (machine
  :firewall
  (firewall :incoming '((:tcp 22) (:tcp 80) (:tcp 443))
-           :outgoing '((:tcp 80 "deb.debian.org") (:tcp 443 "deb.debian.org")
-                       (:tcp 443 "security.debian.org") (:udp 123 "debian.pool.ntp.org")))
+           :outgoing '(("api.example.org" :tcp 443)
+                       ("deb.debian.org" :tcp 80 443)
+                       ("security.debian.org" :tcp 443)
+                       ("debian.pool.ntp.org" :udp 123)))
  :ssh-protection (ssh-protection :max-retries 5 :find-time 600 :ban-time 3600)
  ;; Applications and other machine settings go here.
  )
@@ -19,8 +22,10 @@ Hearth permits outbound traffic from all sockets owned by UID 0. This lets
 the backup service reach an S3 endpoint on any port without giving that
 access to applications. Incoming and forwarded traffic have no root exemption.
 
-Incoming rules specify a protocol and port. Outgoing rules add a destination,
-such as `(:tcp 443 "api.example.org")` or `(:udp 123 "192.0.2.1")`. These rules
+Start each outgoing rule with a domain or IP address, followed by the
+protocol and one or more ports. For example, `("deb.debian.org" :tcp 80 443)`
+covers both HTTP and HTTPS for the Debian mirror. Incoming rules specify
+a listener’s protocol and port. Outgoing rules
 apply to all non-root users, including builds, apps and APT's `_apt` helper.
 Include the hosts used for repository downloads and redirects.
 

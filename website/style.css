@@ -24,7 +24,6 @@
 .reference-table th { background: #e8ecdf; }
 .reference-table td:first-child { white-space: nowrap; }
 .reference code { overflow-wrap: anywhere; }
-.reference .install-code code { overflow-wrap: normal; }
 .operations-preview{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:8px;box-shadow:0 12px 30px #183c340a}
 .site-header nav{flex-wrap:wrap;column-gap:clamp(14px,2vw,30px);row-gap:10px}
 .site-header nav a{white-space:nowrap}

@@ -1,7 +1,7 @@
 # Architecture
 
-See the [reproducibility design](reproducibility.md) for the design of
-applications, storage, local development and offline upgrades.
+See [reproducibility](reproducibility.md) for what a rebuild needs and how
+to test recovery on a workstation.
 
 Hearth manages one dedicated Debian VM, independently of a central control
 plane. Its repository is hosted on that VM. OpenSSH and Git supply transport
@@ -38,7 +38,7 @@ interfaces and have not yet been declared stable public contracts.
 ## Shared foundations
 
 Applications build on the host against Debian's headers and shared libraries.
-Their build inputs initially include the source commit, service definition,
+Their build inputs include the source commit, application process settings,
 target release, and the **entire installed package/version inventory**. This
 deliberately rebuilds more than the ideal dependency graph. Narrower rebuilds
 need tracking of build tools, headers, runtime libraries, and embedded code.
@@ -52,7 +52,7 @@ Debian's base `sha256sum` supplies fingerprints. Native package names are
 normalized so `libssl-dev:amd64` satisfies an unqualified requirement on an
 amd64 host while foreign-architecture packages remain distinct.
 
-## Service lifetime and data
+## Application lifetime and data
 
 Each application process has a separate account, release directory, and systemd unit.
 That account extracts and builds the release. The runtime sees it read-only.
@@ -118,8 +118,9 @@ the signed static APT tree published alongside the marketing site on GitHub
 Pages. Private signing material stays outside tracked/public files.
 
 Nginx/Certbot handle public routing and certificate renewal as native Debian
-packages. Git describes explicit incoming/outgoing nftables rules; SSH uses
-keys and Fail2ban. The controller checks persistent configuration and observed
+packages. Git declares incoming listeners and outbound destinations.
+Dnsmasq populates nftables sets for the declared domains. SSH uses keys
+and Fail2ban. The controller checks persistent configuration and observed
 runtime state, then repairs drift. See [security](security.md) for boundaries.
 
 Application secrets, service/data migrations, and bounded tracing remain unfinished.

@@ -1,6 +1,6 @@
 # Debian packages and the APT repository
 
-Hearth's first package targets Debian 13 (Trixie), amd64. Build it on Debian 13
+The package targets Debian 13 (Trixie), amd64. Build it on Debian 13
 so its dynamic libraries and declared package dependencies match the target.
 
 ```sh
@@ -21,8 +21,7 @@ alone does not take over a machine: the administrator explicitly runs
 
 On upgrade, the package stops an active controller before replacing its saved
 image, so an old controller cannot rebuild itself over the new executable.
-For the source preview, stage Debian updates through Hearth's offline
-transaction. On a fresh machine, bootstrap from the new binary to install
+Hearth stages Debian updates for an offline boot. Bootstrap installs
 the embedded volume, backup and offline helpers. The package rejects upgrading itself from inside
 `hearth.service`, where stopping the service would interrupt APT itself.
 
@@ -46,10 +45,20 @@ The key fingerprint is available with:
 gpg --homedir .state/gnupg --fingerprint
 ```
 
-Clients use the published ASCII public key with a repository-specific
-`signed-by=` entry. No `trusted=yes`, disabled signature checks, or global
-`apt-key` import is needed. The installation page contains the exact client
-commands.
+## Install a signed release
+
+Use the repository-specific key on Debian 13 amd64. Check the candidate
+version with `apt policy hearth`. For the examples in this checkout, use
+the [source build](development.md).
+
+```sh
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://margaine.com/hearth/apt/hearth.asc | sudo tee /etc/apt/keyrings/hearth.asc > /dev/null
+echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/hearth.asc] https://margaine.com/hearth/apt trixie main' | sudo tee /etc/apt/sources.list.d/hearth.list
+sudo apt update
+apt policy hearth
+sudo apt install hearth
+```
 
 ## Publishing another version
 

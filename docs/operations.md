@@ -4,22 +4,26 @@ The target is a dedicated Debian VM with trusted administrators. Changing its
 configuration has root-equivalent authority. Applications run as separate users,
 but this is not a tenant-isolation product.
 
-## Name your pet
+## Set up Maple
 
-Use a [source build](development.md) on a fresh machine. Choose the
-[volume and backup settings](backup-recovery.md) before first bootstrap.
-With the Hearth binary on PATH:
+Use a [source build](development.md) on a dedicated Debian VM with root
+SSH key access. From the Hearth checkout on the VM, run the following.
 
 ```sh
-sudo hearth bootstrap --name Maple
+sudo ./build/hearth bootstrap --name Maple
 ```
+
+Maple starts with an 8 GiB data volume backed by a sparse file. Adjust its
+size and backup schedule in Git whenever needed. To place the volume on a
+dedicated empty disk, pass `--volume-config storage.lisp` when creating Maple.
+See [storage and backups](backup-recovery.md) for both layouts.
 
 When working over SSH, the initial firewall load can interrupt your session.
 To let bootstrap finish independently, run it as a transient unit instead.
 Reconnect and check the journal if the connection drops.
 
 ```sh
-sudo systemd-run --no-block --unit=hearth-bootstrap "$(command -v hearth)" bootstrap --name Maple
+sudo systemd-run --no-block --unit=hearth-bootstrap "$PWD/build/hearth" bootstrap --name Maple
 sudo journalctl -fu hearth-bootstrap
 ```
 
@@ -28,8 +32,8 @@ Debian tools needed for future builds, creates the local bare repository, and
 enables the persistent `hearth.service`. Repeating it preserves application
 services and existing root SSH access. The name appears in the operations view.
 
-Bootstrap commits an initial `hearth.lisp` with explicit network openings and
-enables default-deny inbound and non-root outbound firewall rules, key-only SSH, and
+The generated `hearth.lisp` lists the SSH listener and the domains used for
+Debian downloads and time synchronization. Hearth enables key-only SSH and
 Fail2ban. See [network and SSH protection](security.md) before changing openings.
 
 The repository is `/srv/hearth/repository.git`, linked from the controller state directory and owned by a dedicated `git`
@@ -37,7 +41,8 @@ account. Bootstrap authorizes Git using the public keys in
 `/root/.ssh/authorized_keys` by default:
 
 ```sh
-git clone git@server:maple.git
+git clone git@YOUR-SERVER:maple.git
+cd maple
 ```
 
 Private keys stay with their owners. The server's SSH host key is a separate
@@ -70,8 +75,7 @@ is rejected. Hearth writes managed authorization files under `/etc/hearth/`;
 the original `/root/.ssh/authorized_keys` file is retained but no longer grants
 additional access once the declared list manages root authentication.
 
-Repeating bootstrap on a machine created with this layout reuses its name.
-Never bootstrap over an existing production repository.
+Repeating bootstrap reuses the machine name. Use Git pushes for routine changes.
 
 ## Deploy the whole machine
 
@@ -100,10 +104,8 @@ its slug as the hostname and as the Git path, with `.git` appended. For example,
 digits, Hearth uses `pet-` followed by a short hash. If a rename changes the
 slug, update your local Git remote after the change applies. Omitting `:name`
 preserves the bootstrap name. Application commands are argument arrays.
-The prototype supports native build/run commands, package requirements, service
-accounts, persistent directories, and a loopback HTTP root for health checks.
-Secret injection, database migration recipes, and custom health paths remain
-unfinished.
+Hearth checks HTTP applications at `/` on their loopback listener. Keep
+secrets outside Git and plan database migrations separately.
 
 Builds run as the application user. The running application sees its release as read-only. A failed health check restores the prior unit and attempts
 to restart its release. Removing an application stops and disables it, preserving
@@ -111,17 +113,25 @@ its data and release directories.
 
 ## Give an application a public address
 
-Point the domain's A/AAAA records at the VM. Set its loopback HTTP port and
-hostname, declare the incoming firewall openings, and supply an ACME contact:
+Maple’s [example website](../examples/hearth.lisp) listens on loopback.
+To serve it publicly, point your domain’s A/AAAA records at the VM and set
+`:hostname` and `:acme-email`. Preserve the administrator list and SSH port
+in your machine file. Here are the relevant settings for a public website.
 
 ```lisp
 (machine
  :acme-email "admin@example.com"
  :firewall (firewall :incoming '((:tcp 22) (:tcp 80) (:tcp 443))
-                     :outgoing '((:tcp 80 "deb.debian.org") (:tcp 443 "deb.debian.org")
-                                 (:tcp 443 "security.debian.org") (:udp 123 "debian.pool.ntp.org")))
- :applications (list (application "website" :run '("./bin/website")
-                                  :port 8080 :hostname "app.example.com")))
+                     :outgoing '(("deb.debian.org" :tcp 80 443)
+                                 ("security.debian.org" :tcp 443)
+                                 ("debian.pool.ntp.org" :udp 123)))
+ :applications
+ (list (application "website"
+                    :directory "native-app"
+                    :packages '("build-essential" "pkg-config" "libssl-dev")
+                    :build '(("make"))
+                    :run '("./bin/website")
+                    :port 8080 :hostname "app.example.com")))
 ```
 
 The application must listen on `127.0.0.1:8080`. Debian's Nginx receives public
@@ -196,7 +206,8 @@ An absolute executable such as `/usr/bin/node` runs that Debian-provided program
 A relative executable such as `./bin/api` resolves under the working directory.
 `:packages` declares Debian build and runtime requirements; it does not install
 language dependencies from a remote registry. Those belong in explicit build
-commands, and their network access must be allowed in the machine's firewall.
+commands. Include the registry domain in `:outgoing`, for example
+`("registry.npmjs.org" :tcp 443)`. Allow any separate download hosts too.
 
 `:port` tells Hearth where to check the application over HTTP on localhost.
 The application must actually bind there; Hearth does not inject a port into
@@ -263,9 +274,9 @@ Failures restart after three seconds; a successful exit stops the process.
 Scheduled jobs and one-shot task definitions are not implemented yet.
 
 Every application automatically owns `/srv/hearth/applications/<name>/`
-with mode 0700. Use the injected `HEARTH_DATA` environment variable or an
-absolute path. The whole directory is writable. No path declaration is
-needed. The working directory stays in a separate read-only release under
+with mode 0700. Give the app this absolute path through its own settings,
+as the worker does with `--data-dir`. It can create files anywhere in the
+directory. The working directory stays in a separate read-only release under
 `/srv/hearth/deployments/<name>/releases/`. Private temporary storage is
 disposable. Removing the application preserves its files. Use
 `:keep-releases` to retain completed builds (default three including current).
@@ -359,17 +370,17 @@ rejected. All listeners remain localhost-only.
 This screenshot comes from the running disposable VM after its Debian 12 to 13
 upgrade. Its measurements are real; the interface does not generate demo data.
 
-Read `/logs?service=example`, or download
-`/logs?service=example&download=1`. Exports contain the latest 1,000 journal
-entries for that declared service. They are real journal output, not the
+Read `/logs?service=website`, or download
+`/logs?service=website&download=1`. Exports contain the latest 1,000 journal
+entries for that application. They are real journal output, not the
 illustrated dashboard on the marketing site.
 
 For full history and live following:
 
 ```sh
 journalctl -u hearth.service -f
-journalctl -u hearth-example.service -f
-journalctl -u hearth-example.service --since today --output short-iso > example.log
+journalctl -u hearth-website.service -f
+journalctl -u hearth-website.service --since today --output short-iso > website.log
 ```
 
 ## Select packages from additional Debian repositories
@@ -531,4 +542,4 @@ need saving to source and rebuilding to survive a restart.
 
 For a read-only development preview, `hearth serve CONFIG` starts the same
 HTTP/Swank workshop without enabling host mutation. To apply manually, use
-`hearth apply CONFIG --source CLEAN-GIT-CHECKOUT`; the source must be committed.
+`hearth apply CONFIG --source CLEAN-GIT-CHECKOUT`; the source must be committed and Hearth storage must already be mounted.

@@ -16,14 +16,24 @@ keep the backing file in place. The default release is Trixie. Pass
 
 ## Try a working tree
 
-From the repository containing `hearth.lisp`, with the new binary on PATH:
+From the Hearth checkout, try Maple’s [example website](../examples/hearth.lisp).
+The app reports the versions of glibc and OpenSSL it builds and runs with.
+
+```sh
+export PATH="$PWD/build:$PATH"
+hearth local up --source examples
+hearth local ssh
+```
+
+For your own application, start from its checkout containing `hearth.lisp`.
+Use a separate VM path or destroy the example first.
 
 ```sh
 hearth local up
 hearth local ssh
 ```
 
-Hearth copies tracked and non-ignored untracked files from the repository root,
+Hearth copies tracked and non-ignored untracked files from the selected directory,
 including uncommitted changes. Review those files first. The guest makes a
 local commit and runs Hearth against it. It has no push remote to production.
 This is a point-in-time copy. To try a new source snapshot, create a new

@@ -10,6 +10,13 @@
   (let* ((root (project "website/")) (pages (directory (merge-pathnames "*.html" root)))
          (ids (make-hash-table :test 'equal)) (links nil) (count 0))
     (assert-that pages "The marketing site has no pages.")
+    (let* ((example (uiop:read-file-string (project "examples/hearth.lisp")))
+           (start (search "(machine" example))
+           (reference (uiop:read-file-string (merge-pathnames "reference.html" root))))
+      (assert-that (and start
+                        (search (string-right-trim '(#\Newline #\Return) (subseq example start))
+                                reference))
+                   "Keep the reference machine in sync with examples/hearth.lisp."))
     (dolist (path pages)
       (let* ((text (uiop:read-file-string path))
              (page-ids (matches "\\bid=\"([^\"]+)\"" text)))

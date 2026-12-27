@@ -3,28 +3,11 @@
 Use a fresh dedicated VM and the [source build](development.md). Keep
 the original machine and a verified independent backup until recovery works.
 
-## Select storage before bootstrap
+## Where Maple stores its files
 
-Bootstrap defaults to an 8 GiB ext4 LV backed by a sparse image at
-`/var/lib/hearth/data.img`. The host needs room for real writes, snapshots
-and its own operating system. For another size, create a trusted configuration
-file such as `storage.lisp`:
-
-```lisp
-(machine :data-volume (data-volume :size-gib 50))
-```
-
-```sh
-sudo ./build/hearth bootstrap --name Maple --volume-config storage.lisp
-```
-
-Only the volume settings are imported into the generated initial configuration.
-For a dedicated **empty** disk use `:device "/dev/disk/by-id/…"` instead of
-`:size-gib`. This authorizes LVM initialization and formatting. Check the
-disk identity and contents independently. Signature and mount checks cannot
-detect every kind of data. Hearth reserves VG name `hearth`, uses 80% of
-an attached device for data and keeps the remaining extents for snapshots.
-Keep the same device identity when increasing capacity.
+Bootstrap creates an 8 GiB ext4 logical volume by default. A sparse file at
+`/var/lib/hearth/data.img` backs it. You can grow it later and add backups
+independently. The host needs room for real writes, snapshots and Debian.
 
 `hearth-data.service` reattaches the image or checks the device, activates the
 VG and verifies identities before mounting `/srv/hearth`. The repository,
@@ -39,23 +22,46 @@ sudo lvs -o lv_name,origin,lv_size,data_percent
 
 ## Grow the volume
 
-Increase `:size-gib` in the machine's `hearth.lisp`, preserve any backup
-settings, and push. For example, change 8 to 16. Hearth enlarges the
-sparse file first, refreshes the loop device, grows the LVM physical and
-logical volumes, then runs `resize2fs` on mounted ext4. Check the free
-space on the host filesystem before writing more data.
+Edit the machine in `hearth.lisp` and push to `main`. To double the default
+capacity, add this field or increase the size in the existing declaration.
+Preserve any backup settings.
 
-For a dedicated device, expand it at the storage provider and make sure
-Linux sees the new capacity. Hearth uses the same device path and grows
-the data LV to 80% of the VG on reconciliation. A backup in progress must
-finish before growth. Shrinking or replacing the device is refused.
+```lisp
+:data-volume (data-volume :size-gib 16)
+```
+
+Hearth enlarges the sparse file, refreshes the loop device, grows the LVM
+physical and logical volumes, then runs `resize2fs` on mounted ext4. Check
+`df -h /srv/hearth` after the deployment. Growth waits for any running
+backup. Hearth rejects shrinking the volume or switching its backing device.
+
+## Use a dedicated disk
+
+To create Maple on a dedicated **empty** disk, put the device in
+`storage.lisp` on the VM. Check the disk identity and contents independently.
+This authorizes LVM initialization and formatting. Signature and mount checks
+cannot detect every kind of data.
+
+```lisp
+(machine :data-volume (data-volume :device "/dev/disk/by-id/YOUR-DISK"))
+```
+
+```sh
+sudo ./build/hearth bootstrap --name Maple --volume-config storage.lisp
+```
+
+Bootstrap reads just the volume settings. To grow this layout, expand the
+same disk at the provider and check that Linux sees its new capacity. Hearth
+grows the data LV to 80% of the volume group during reconciliation, leaving
+the remaining extents for snapshots. Keep `:device` in your declaration.
 
 ## Schedule backups
 
-Add the following to the machine declaration, preserving your storage settings.
+Add `:backup` to the same volume declaration. This example keeps Maple at
+16 GiB. If you use an attached disk, keep its `:device` instead of `:size-gib`.
 
 ```lisp
-:data-volume (data-volume :size-gib 50
+:data-volume (data-volume :size-gib 16
                           :backup (s3 :bucket "my-backups" :prefix "maple/"
                                       :interval "1h" :retain 7))
 ```
