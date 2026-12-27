@@ -8,7 +8,8 @@ for IPv4 and IPv6. Openings belong in the machine's Git configuration:
 (machine
  :firewall
  (firewall :incoming '((:tcp 22) (:tcp 80) (:tcp 443))
-           :outgoing '((:udp 53) (:tcp 53) (:tcp 80) (:tcp 443) (:udp 123)))
+           :outgoing '((:tcp 80 "deb.debian.org") (:tcp 443 "deb.debian.org")
+                       (:tcp 443 "security.debian.org") (:udp 123 "debian.pool.ntp.org")))
  :ssh-protection (ssh-protection :max-retries 5 :find-time 600 :ban-time 3600)
  ;; Applications and other machine settings go here.
  )
@@ -18,13 +19,22 @@ Hearth permits outbound traffic from all sockets owned by UID 0. This lets
 the backup service reach an S3 endpoint on any port without giving that
 access to applications. Incoming and forwarded traffic have no root exemption.
 
-Each pair names a transport protocol and destination port. Outgoing rules
-cover all non-root users, including applications, builds and helpers such
-as `_apt`. Outgoing DNS, HTTP/HTTPS package
-downloads, and NTP are explicit in this example. Builds using another registry
-or protocol need the corresponding outgoing opening. Allowed ports are not
-restricted to particular remote hosts. This is a host firewall, not isolation
-between applications sharing an allowed port.
+Incoming rules specify a protocol and port. Outgoing rules add a destination,
+such as `(:tcp 443 "api.example.org")` or `(:udp 123 "192.0.2.1")`. These rules
+apply to all non-root users, including builds, apps and APT's `_apt` helper.
+Include the hosts used for repository downloads and redirects.
+
+Hearth redirects ordinary non-root DNS queries on port 53 to a private
+dnsmasq listener on loopback port 5354. Its `nftset` rules populate separate
+IPv4 and IPv6 sets for each configured domain and its subdomains. Entries
+expire after an hour. Only the dnsmasq account and root can query upstream
+DNS directly. Clients using an independent DNS cache may need to resolve
+again after a policy change. Use `sudo nft list table inet hearth` to see
+the addresses and `sudo journalctl -u hearth-dns` for resolver problems.
+
+Filtering happens at the IP address and port. Two sites sharing an address
+and port can both be reachable. This does not inspect TLS names or HTTP
+requests. DNS lookups themselves are allowed.
 
 Established connections and their replies, loopback, DHCP client exchanges,
 necessary ICMP errors, and IPv6 neighbor/router discovery remain allowed.
@@ -103,17 +113,15 @@ The operations view and Swank continue to bind only to localhost and require an
 explicit SSH tunnel. Their loopback access is not a boundary between local
 processes on this trusted machine.
 
-For a pre-0.2 configuration, add the explicit firewall policy before deploying
-the new controller. Missing SSH access is rejected rather than silently opened.
-
-
 ## Application and backup boundaries
 
 Applications have distinct system accounts. Existing accounts must be managed
 by Hearth for that application. The systemd unit grants persistent writes to
 the entire `/srv/hearth/applications/<name>/` directory and provides private
-temporary storage. The runtime sees releases as read-only. Filesystem isolation
-does not restrict application access to network services or shared sockets.
+temporary storage. The runtime sees releases as read-only. Managed services listen on Unix sockets in private runtime directories.
+Hearth grants directory traversal only to connected application users.
+PostgreSQL also checks the peer identity. These controls are separate from
+the IP firewall.
 The build runs as the application account with a writable build directory.
 
 Configuration and environment values are visible to administrators. Keep

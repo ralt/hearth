@@ -1,7 +1,7 @@
 # Local development
 
-Use the source build of Hearth on Linux x86-64. The published 0.4.2 package
-predates these commands. On Debian install the local tools alongside
+Use the [source build](development.md) of Hearth on Linux x86-64.
+On Debian install the local tools alongside
 [the build dependencies](development.md).
 
 ```sh

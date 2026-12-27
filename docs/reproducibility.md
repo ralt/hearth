@@ -1,6 +1,6 @@
 # Reproducible Hearth machines
 
-**Source preview.** See [operations](operations.md), [local development](local-development.md)
+See [operations](operations.md), [local development](local-development.md)
 and [backup and recovery](backup-recovery.md) for the operator workflows.
 
 A fresh Debian VM should be able to recover the machine from one completed
@@ -17,30 +17,28 @@ a private copy of production data.
  :release "trixie"
  :packages '("ca-certificates" "git")
  :firewall (firewall :incoming '((:tcp 22))
-                     :outgoing '((:udp 53) (:tcp 53) (:tcp 80) (:tcp 443) (:udp 123)))
+                     :outgoing '((:tcp 80 "deb.debian.org") (:tcp 443 "deb.debian.org")
+                                 (:tcp 443 "security.debian.org") (:udp 123 "debian.pool.ntp.org")))
  :data-volume (data-volume :size-gib 50
                            :backup (s3 :bucket "my-backups"
                                        :prefix "maple/"
                                        :interval "1h"))
  :services
- (list (postgresql "db" :databases '("website") :users '("website")))
+ (list (valkey "cache")
+       (postgresql "db" :databases '("website") :users '("website")))
  :applications
  (list (application "website"
                     :packages '("python3" "python3-psycopg")
-                    :connects-to '("db")
+                    :connects-to '("cache" "db")
                     :environment '(("LOG_LEVEL" "info"))
                     :run '("./start")))
  :maintenance (maintenance :start "04:00" :end "05:00"
                            :timezone "Europe/Paris"))
 ```
 
-This is a breaking change. Replace the old application use of `service` and
-`:services` throughout Hearth, including generated bootstrap configurations,
-fixtures and examples. There is no compatibility layer or automatic migration.
-
 - **Applications** build and run repository code, including workers and
   static sites. Keep existing routing, user, build and package capabilities.
-- **Services** provide managed infrastructure. Start with PostgreSQL. Each
+- **Services** provide managed infrastructure. Choose Valkey or PostgreSQL. Each
   provider declares packages, storage, provisioning, health checks and the
   connection settings it supplies to consumers.
 - **Connections** reference named services. For PostgreSQL the database
@@ -76,6 +74,7 @@ capacity. Monitor free space on the sparse file's host filesystem too.
 ├── applications/
 │   └── website/                     entire tree writable by website
 └── services/
+    ├── cache/valkey/                 persistent key-value data
     └── db/
         └── data/                    PostgreSQL cluster including WAL
 ```
@@ -84,7 +83,9 @@ Bootstrap storage before creating the hosted repository. On recovery, read
 the backup manifest before mounting the volume. On a new machine, make the
 initial storage choice available to bootstrap before the first Git push.
 Reject later changes that would silently switch storage or hide existing
-data. Never format an existing filesystem implicitly.
+data. Never format an existing filesystem implicitly. For growth, expand the sparse
+file and refresh the loop device or expand the underlying disk. Resize the PV,
+extend the LV and grow ext4 last. See [volume growth](backup-recovery.md#grow-the-volume).
 
 Use stable storage identities across boots. Reattach the loop device when
 needed, activate LVM and verify the mount before starting Git transport,
@@ -115,19 +116,18 @@ for dependencies and persistent state outside the declared boundary.
 1. A systemd timer starts a single backup job. Coordinate with deployments,
    Git ref updates and cleanup while capturing the snapshot and its metadata.
 2. Create an LVM snapshot of the data LV. Resume normal operations promptly.
-   Keep the PostgreSQL cluster and WAL on the same volume and test crash
-   recovery. The snapshot does not guarantee application-level transactions
-   spanning multiple systems.
+   Read the snapshot directly. Never mount it or run recovery during backup.
+   The snapshot cannot coordinate transactions spanning multiple systems.
 3. Stream the snapshot block device through bounded buffers, compression and
    multipart upload to S3 or a compatible endpoint. Apply
    `posix_fadvise(..., POSIX_FADV_DONTNEED)` to consumed ranges. Monitor
    snapshot usage and abort if the snapshot becomes invalid.
-4. Verify size and checksums before publishing a completed backup manifest.
+4. Drop the snapshot as soon as reading ends, including on failure.
+   Finish the upload and publish a manifest with the size and checksum.
    Include format version, volume layout, Git HEAD, active deployment revisions,
    Debian release, package inventory and PostgreSQL major version. Keep enough
    metadata outside the image to bootstrap recovery without a checkout.
-5. Remove the snapshot on success or failure, abort incomplete uploads and
-   reconcile interrupted jobs after reboot. Apply retention only after a new
+5. Abort incomplete uploads and clean up interrupted jobs. Apply retention only after a new
    backup succeeds. Never select an incomplete upload as `latest`.
 
 This is a raw image of the data LV. Treat backups as sensitive, including
@@ -184,7 +184,7 @@ and using Hearth's release-specific source list.
 Local tests cover configuration validation, rendering, backup streaming,
 corruption, cleanup and offline transaction checks. Disposable Debian 13
 VMs have exercised loop storage and an attached virtio disk, user isolation,
-PostgreSQL peer connections, an offline upgrade and S3 emulator recovery
+private service sockets, online volume growth, an offline upgrade and S3 emulator recovery
 with both the original deployment and a local source override. The Debian 12 to 13 VM
 test exercised an offline distribution upgrade and verified the rebuilt
 native application. Real S3 endpoints and storage exhaustion still require

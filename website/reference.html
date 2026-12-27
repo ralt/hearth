@@ -4,8 +4,8 @@
 <body><a class="skip-link" href="#main">Skip to content</a>
 <header class="site-header shell"><a class="brand" href="index.html" aria-label="Hearth home"><img src="assets/hearth.svg" alt="" width="34" height="38">hearth<span class="brand-period">.</span></a><nav aria-label="Main navigation"><a href="idea.html">The idea</a><a href="debian.html">Why Debian</a><a href="project.html">The project</a><a href="install.html">Install</a><a href="reference.html" aria-current="page">Reference</a><a href="local.html">Local dev</a><a href="backups.html">Backups</a></nav><a class="nav-cta" href="https://github.com/ralt/hearth">View on GitHub</a></header>
 <main id="main" class="shell reference">
-<section class="project-hero"><p class="eyebrow">A PLACE FOR EVERY DETAIL</p><h1>Your machine.<br>In <em>your words.</em></h1><p class="large-copy">The <code>hearth.lisp</code> reference. Describe the applications, access, and everyday care of your server in its own repository.</p><p class="project-note">Source preview. These fields require a new build on a fresh VM. The 0.4.2 package uses the earlier schema. Start with the file bootstrap creates, then edit it and push to <code>main</code>. Everyone who can push is a trusted administrator.</p></section>
-<nav class="reference-index" aria-label="On this page"><a href="#machine">Machine</a><a href="#service">Applications</a><a href="#postgres">PostgreSQL</a><a href="#locations">Web locations</a><a href="#access">SSH access</a><a href="#network">Network</a><a href="#maintenance">Maintenance</a><a href="#deployment">Deployment</a></nav>
+<section class="project-hero"><p class="eyebrow">A PLACE FOR EVERY DETAIL</p><h1>Your machine.<br>In <em>your words.</em></h1><p class="large-copy">The <code>hearth.lisp</code> reference. Describe the applications, access, and everyday care of your server in its own repository.</p><p class="project-note">Use the <a href="install.html">source build</a> on a dedicated Debian VM. Start with the file bootstrap creates, then edit it and push to <code>main</code>. Everyone who can push is a trusted administrator.</p></section>
+<nav class="reference-index" aria-label="On this page"><a href="#machine">Machine</a><a href="#service">Applications</a><a href="#services">Services</a><a href="#locations">Web locations</a><a href="#access">SSH access</a><a href="#network">Network</a><a href="#maintenance">Maintenance</a><a href="#deployment">Deployment</a></nav>
 <section id="machine" class="reference-section"><p class="eyebrow">THE WHOLE PLACE</p><h2>One machine.</h2><p>The file evaluates to one <code>machine</code>. Application files belong alongside it in the same repository. Lists use a leading quote; constructors such as <code>application</code> and <code>firewall</code> are evaluated.</p>
 <pre class="install-code"><code>(machine
  :name "Maple"
@@ -14,8 +14,8 @@
  :acme-email "admin@example.com"
  :firewall (firewall
             :incoming '((:tcp 22) (:tcp 80) (:tcp 443))
-            :outgoing '((:udp 53) (:tcp 53) (:tcp 80)
-                        (:tcp 443) (:udp 123)))
+            :outgoing '((:tcp 80 "deb.debian.org") (:tcp 443 "deb.debian.org")
+                                 (:tcp 443 "security.debian.org") (:udp 123 "debian.pool.ntp.org")))
  :maintenance (maintenance :start "04:00" :end "05:00"
                            :timezone "Europe/Paris")
  :applications (list
@@ -33,7 +33,7 @@
 <tr><td><code>:data-volume</code></td><td>One ext4 logical volume for Git, builds, application files and service data. Defaults to an 8 GiB sparse image. See <a href="backups.html">storage and backups</a>.</td></tr>
 <tr><td><code>:keep-releases</code></td><td>Number of completed releases retained per application, including the current one. Default 3.</td></tr>
 <tr><td><code>:repositories</code> and <code>:pins</code></td><td>Additional signed APT sources and ordered preferences. <a href="#apt">Select a backport</a>.</td></tr>
-<tr><td><code>:services</code></td><td>Named infrastructure providers. See <a href="#postgres">PostgreSQL</a>.</td></tr>
+<tr><td><code>:services</code></td><td>Named infrastructure providers. See <a href="#services">Services</a>.</td></tr>
 <tr><td><code>:applications</code></td><td>List of application objects, default empty. Names, HTTP ports, and public hostnames must be unique.</td></tr>
 <tr><td><code>:administrators</code></td><td>List of complete SSH public-key entries, imported by bootstrap. Manages root and Git access together. An explicitly empty list is rejected.</td></tr>
 <tr><td><code>:firewall</code></td><td>A <code>firewall</code> object. Default denies new incoming and non-root outgoing connections. Openings are explicit.</td></tr>
@@ -75,16 +75,18 @@
 (list (apt-pin '("tmux") :release "n=trixie-backports" :priority 990)
       (apt-pin '("*") :release "n=trixie-backports" :priority -1))</code></pre>
 <p>Choose one of <code>:release</code>, <code>:origin</code> or <code>:version</code> per pin. Verify candidates with <code>apt-cache policy tmux curl</code>. Remove extra repositories and pins before a Debian release change. <a href="https://github.com/ralt/hearth/blob/main/docs/operations.md#select-packages-from-additional-debian-repositories">Repository and pin details</a>.</p></section>
-<section id="postgres" class="reference-section"><p class="eyebrow">DATA AND CONNECTIONS</p><h2>PostgreSQL.</h2><p>Declare a cluster in <code>:services</code> and connect an application by name. This example gives the website a local database.</p>
+<section id="services" class="reference-section"><p class="eyebrow">DATA AND CONNECTIONS</p><h2>Managed services.</h2><p>Declare services by name, then grant each application the connections it needs. Each service listens on a private Unix socket. Without a matching <code>:connects-to</code> entry the app cannot open it.</p>
 <pre class="install-code"><code>:services
-(list (postgresql "db" :databases '("website")
+(list (valkey "cache")
+      (postgresql "db" :databases '("website")
                        :users '("website")))
 :applications
 (list (application "website"
-        :connects-to '("db")
+        :connects-to '("cache" "db")
         :environment '(("LOG_LEVEL" "info"))
         :run '("./start")))</code></pre>
-<p>Hearth supplies <code>PGHOST</code>, <code>PGPORT</code>, <code>PGDATABASE</code> and <code>PGUSER</code>. The socket is under <code>/run/hearth-db</code>. Peer authentication uses the application's Unix account. The default database name is the application name. To choose another declared database, use <code>:connects-to '(("db" :database "shop" :user "website"))</code>. Each app can use one set of PostgreSQL variables. Roles must match the Unix user.</p>
+<p><strong>Valkey</strong> stores key-value data on the volume with append-only persistence. On Debian 13, connect using <code>VALKEY_SOCKET</code>. This example sets it to <code>/run/hearth-cache/valkey.sock</code>.</p>
+<p><strong>PostgreSQL</strong> uses peer authentication. Hearth supplies <code>PGHOST</code>, <code>PGPORT</code>, <code>PGDATABASE</code> and <code>PGUSER</code>. The socket is under <code>/run/hearth-db</code>. The default database name is the application name. To choose another declared database, use <code>:connects-to '(("db" :database "shop" :user "website"))</code>. Each app can use one set of PostgreSQL variables. Roles must match the Unix user.</p>
 <p>The website owns <code>/srv/hearth/applications/website/</code>. Read its path from <code>HEARTH_DATA</code>. Create files and subdirectories there freely. The release working directory stays read-only. See <a href="local.html">local development</a> to try changes against a private copy.</p></section>
 <section id="locations" class="reference-section"><p class="eyebrow">A SIMPLE FRONT DOOR</p><h2>Web locations.</h2><p>Debian’s Nginx serves public HTTP and HTTPS. Locations map directly to prefix <code>location</code> blocks, using either <code>root</code> or a proxy to the service’s localhost port. Paths begin and end with <code>/</code>; the longest matching prefix wins.</p>
 <pre class="install-code"><code>;; Static files only. No :run or :port required.
@@ -112,12 +114,12 @@
 <section id="network" class="reference-section"><p class="eyebrow">EXPLICIT OPENINGS</p><h2>Network and protection.</h2>
 <pre class="install-code"><code>:firewall (firewall
            :incoming '((:tcp 22) (:tcp 80) (:tcp 443))
-           :outgoing '((:udp 53) (:tcp 53) (:tcp 80)
-                       (:tcp 443) (:udp 123)))
+           :outgoing '((:tcp 80 "deb.debian.org") (:tcp 443 "deb.debian.org")
+                                 (:tcp 443 "security.debian.org") (:udp 123 "debian.pool.ntp.org")))
 :ssh-protection (ssh-protection :max-retries 5
                                  :find-time 600
                                  :ban-time 3600)</code></pre>
-<p>Each opening is a protocol and destination port, applying to both IPv4 and IPv6. This example allows SSH and public web traffic in, and DNS, package downloads, and NTP out. Use your actual SSH port. Reconciliation rejects changes that close every configured SSH port. Forwarding is denied. Established replies, loopback, and essential DHCP/ICMP network control remain available.</p><p>Root-owned sockets can connect out on any port, so backups need no extra opening. Outgoing rules apply to all other users, including applications and builds. Allowed destination ports are not restricted to particular remote hosts. Adding a hostname never opens ports implicitly. SSH requires keys; Debian’s Fail2ban supplies the configured retry and ban policy. Durations are seconds.</p></section>
+<p>Incoming rules pair a protocol and port. Outgoing rules also require a domain or IP address. This example permits package downloads and network time at the listed destinations. Use your actual SSH port. Reconciliation rejects changes that close every configured SSH port. Forwarding is denied. Established replies, loopback, and essential DHCP/ICMP network control remain available.</p><p>Root-owned sockets can connect out on any port, so backups need no extra opening. Outgoing rules apply to all other users, including applications and builds. Hearth uses dnsmasq to populate IPv4 and IPv6 nftables sets from matching DNS answers, including subdomains. Entries expire after an hour. Hosts sharing an address and port may share access. Adding a hostname never opens ports implicitly. SSH requires keys; Debian’s Fail2ban supplies the configured retry and ban policy. Durations are seconds.</p></section>
 <section id="maintenance" class="reference-section"><p class="eyebrow">WHEN THE HOUSE IS QUIET</p><h2>Maintenance.</h2>
 <pre class="install-code"><code>:maintenance (maintenance :start "04:00" :end "05:00"
                            :timezone "Europe/Paris")</code></pre>

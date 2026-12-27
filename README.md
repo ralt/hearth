@@ -33,18 +33,17 @@ applications, rebuilding and restarting what needs it.
 - **Quiet hours mean quiet.** Choose when disruptive upkeep belongs. Missed the window? Wait for the next one.
 - **A place you can inspect.** See what changed, how your applications are doing, and the logs that tell the story.
 
-## Source preview
+## Set up a machine
 
-The current source introduces a breaking configuration and storage change.
-Use a fresh dedicated VM. Published 0.4.2 packages predate these features.
+Use a fresh dedicated Debian VM.
 [Build from source](docs/development.md), then run
 `sudo ./build/hearth bootstrap --name Maple` on the VM. Choose a different
 [storage layout](docs/backup-recovery.md) before first bootstrap if needed.
 
-Declare repository code in `:applications` and infrastructure in `:services`.
+Declare repository code in `:applications` and infrastructure such as Valkey and PostgreSQL in `:services`. Grant an application access with `:connects-to`.
 Every app gets a dedicated account and a writable directory at
 `/srv/hearth/applications/<name>/`, exposed as `HEARTH_DATA`.
-The Git repository, built releases, app files and PostgreSQL data share the
+The Git repository, built releases, app files and service data share the
 same LVM snapshot. See [local development](docs/local-development.md) and
 [backup and recovery](docs/backup-recovery.md).
 
@@ -122,9 +121,9 @@ eligible maintenance check, package-operation status, and pending reboots.
 
 ## Updates
 
-The source preview stages Debian upgrades for a dedicated offline boot during
+Hearth stages Debian upgrades for a dedicated offline boot during
 maintenance. See [operations](docs/operations.md#maintenance-and-release-upgrades).
-There is no automatic conversion from a pre-volume installation.
+
 
 ## Develop
 

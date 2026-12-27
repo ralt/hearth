@@ -69,9 +69,7 @@ Tools live under `tools/`; use them interactively with
 ## Routing and security
 
 On the disposable VM after `vm-managed`, run `make vm-apps`.
-The historical `vm-git`, `vm-apt-upgrade` and `vm-dashboard-upgrade` fixtures
-exercise the pre-volume layout. They do not support this breaking change.
-Avoid running them on a machine that contains data you need to keep.
+Use a separate disposable VM for package upgrade and Git transport tests.
 
 The application suite pushes invalid candidates and verifies `main` stays unchanged,
 while feature branches can contain unfinished configuration. It deploys a real

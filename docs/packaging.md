@@ -1,8 +1,5 @@
 # Debian packages and the APT repository
 
-The published 0.4.2 package predates the new volume layout. Do not publish a
-new build under that version or install it over the old repository layout.
-
 Hearth's first package targets Debian 13 (Trixie), amd64. Build it on Debian 13
 so its dynamic libraries and declared package dependencies match the target.
 

@@ -8,7 +8,7 @@ but this is not a tenant-isolation product.
 
 Use a [source build](development.md) on a fresh machine. Choose the
 [volume and backup settings](backup-recovery.md) before first bootstrap.
-With the new binary on PATH:
+With the Hearth binary on PATH:
 
 ```sh
 sudo hearth bootstrap --name Maple
@@ -71,8 +71,7 @@ the original `/root/.ssh/authorized_keys` file is retained but no longer grants
 additional access once the declared list manages root authentication.
 
 Repeating bootstrap on a machine created with this layout reuses its name.
-Older root-disk repositories and the old application schema need separate
-migration. Never bootstrap over an existing production repository.
+Never bootstrap over an existing production repository.
 
 ## Deploy the whole machine
 
@@ -119,7 +118,8 @@ hostname, declare the incoming firewall openings, and supply an ACME contact:
 (machine
  :acme-email "admin@example.com"
  :firewall (firewall :incoming '((:tcp 22) (:tcp 80) (:tcp 443))
-                     :outgoing '((:udp 53) (:tcp 53) (:tcp 80) (:tcp 443) (:udp 123)))
+                     :outgoing '((:tcp 80 "deb.debian.org") (:tcp 443 "deb.debian.org")
+                                 (:tcp 443 "security.debian.org") (:udp 123 "debian.pool.ntp.org")))
  :applications (list (application "website" :run '("./bin/website")
                                   :port 8080 :hostname "app.example.com")))
 ```
@@ -273,12 +273,23 @@ disposable. Removing the application preserves its files. Use
 ### Connect to a managed service
 
 ```lisp
-:services (list (postgresql "db" :users '("api") :databases '("api")))
+:services (list (valkey "cache")
+                (postgresql "db" :users '("api") :databases '("api")))
 :applications
-(list (application "api" :connects-to '("db")
+(list (application "api" :connects-to '("cache" "db")
                           :environment '(("LOG_LEVEL" "info"))
                           :run '("./start")))
 ```
+
+Each service uses a private Unix socket. Hearth grants access to the named
+applications when starting the service. An app without a connection cannot
+open that socket. Changing the list of consumers restarts the provider.
+
+On Debian 13, `(valkey "cache")` provides a persistent key-value store.
+Hearth disables the distribution's default instance. The managed instance
+writes its append-only log under `/srv/hearth/services/cache/valkey`.
+Connected apps get `VALKEY_SOCKET=/run/hearth-cache/valkey.sock`. Test with
+`runuser -u api -- valkey-cli -s /run/hearth-cache/valkey.sock PING`.
 
 Hearth provisions a socket-only PostgreSQL cluster in
 `/srv/hearth/services/db/data`. It creates declared roles and databases and
@@ -437,7 +448,7 @@ manual migration and block automatic release changes.
 The executor rebuilds its own binary against the new runtime
 using its embedded source and Qlot lockfile, rebuilds applications, and checks
 their health. The journal is `/var/lib/hearth/state.sexp`; an OS-released lock
-excludes concurrent apply processes. An older manually installed controller uses
+excludes concurrent apply processes. A manually installed controller uses
 `/usr/local/bin/hearth`; a packaged installation stays at `/usr/bin/hearth`.
 
 Reboot permission is checked immediately before requesting a reboot. If preparation

@@ -4,8 +4,8 @@
 <body><a class="skip-link" href="#main">Skip to content</a>
 <header class="site-header shell"><a class="brand" href="index.html" aria-label="Hearth home"><img src="assets/hearth.svg" alt="" width="34" height="38">hearth<span class="brand-period">.</span></a><nav aria-label="Main navigation"><a href="idea.html">The idea</a><a href="debian.html">Why Debian</a><a href="project.html">The project</a><a href="install.html">Install</a><a href="reference.html">Reference</a><a href="local.html" aria-current="page">Local dev</a><a href="backups.html">Backups</a></nav><a class="nav-cta" href="https://github.com/ralt/hearth">View on GitHub</a></header>
 <main id="main" class="shell reference">
-<section class="project-hero"><p class="eyebrow">LOCAL DEVELOPMENT · SOURCE PREVIEW</p><h1>Your machine.<br>On <em>your desk.</em></h1><p class="large-copy">Try an uncommitted change on Debian. Start with empty storage or a private copy of your application data and PostgreSQL databases.</p><p class="project-note">For Linux x86-64. Use the <a href="install.html">source build</a>. These commands are newer than the published 0.4.2 package.</p></section>
-<section class="reference-section"><p class="eyebrow">01 / PREPARE</p><h2>Boot a working tree.</h2><p>Install QEMU and the local tools on your Debian workstation. Put the new Hearth binary on your path. From the Git root containing <code>hearth.lisp</code>, run Hearth as your regular user.</p>
+<section class="project-hero"><p class="eyebrow">LOCAL DEVELOPMENT</p><h1>Your machine.<br>On <em>your desk.</em></h1><p class="large-copy">Try an uncommitted change on Debian. Start with empty storage or a private copy of your application files and service data.</p><p class="project-note">For Linux x86-64. Use the <a href="install.html">source build</a>.</p></section>
+<section class="reference-section"><p class="eyebrow">01 / PREPARE</p><h2>Boot a working tree.</h2><p>Install QEMU and the local tools on your Debian workstation. Put the Hearth binary on your path. From the Git root containing <code>hearth.lisp</code>, run Hearth as your regular user.</p>
 <pre class="install-code"><code>sudo apt install python3 python3-boto3 qemu-system-x86 qemu-utils \
   cloud-image-utils genisoimage openssh-client git curl
 hearth local up
@@ -14,7 +14,7 @@ hearth local ssh</code></pre><p>The first boot downloads and checks a Debian clo
 journalctl -u hearth-website -n 50
 ls /srv/hearth/applications/website
 exit</code></pre><p>The VM retains its disks across <code>hearth local down</code> and <code>hearth local up</code>. To discard this VM and its local data, run <code>hearth local destroy</code>. Each new VM gets a point-in-time copy of the source.</p></section>
-<section class="reference-section"><p class="eyebrow">03 / REHEARSE</p><h2>Try real data.</h2><p>Choose an empty VM directory and a read-only AWS profile. Run one of these commands, depending on which code you want to test.</p>
+<section class="reference-section"><p class="eyebrow">03 / REHEARSE</p><h2>Try real data.</h2><p>Use a new VM path and a read-only AWS profile. Run one of these commands, depending on which code you want to test.</p>
 <pre class="install-code"><code>export AWS_PROFILE=hearth-restore
 export HEARTH_S3_URI=s3://my-backups/maple/
 
