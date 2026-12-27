@@ -14,7 +14,7 @@
 (defparameter *dns-unit* #P"/etc/systemd/system/hearth-dns.service")
 
 (defun firewall-domains (policy)
-  (sort (remove-duplicates (loop for (nil nil host) in (firewall-outgoing policy)
+  (sort (remove-duplicates (loop for (host) in (firewall-outgoing policy)
                                  when (domain-name-p host) collect host) :test #'equal) #'string<))
 
 (defun render-dnsmasq (policy)
@@ -46,14 +46,15 @@ WantedBy=multi-user.target
 
 (defun render-destination-rules (stream policy)
   (let ((domains (firewall-domains policy)))
-    (loop for (protocol port host) in (firewall-outgoing policy)
+    (loop for (host protocol . ports) in (firewall-outgoing policy)
           for family = (firewall-address-family host)
           for proto = (string-downcase (symbol-name protocol)) do
-      (if family
-          (format stream "        ~A daddr ~A ~A dport ~D accept~%" family host proto port)
-          (loop for prefix in '("ip" "ip6") for set in '("v4" "v6") do
-            (format stream "        ~A daddr @~A_~D ~A dport ~D accept~%"
-                    prefix set (position host domains :test #'equal) proto port))))))
+      (dolist (port ports)
+        (if family
+            (format stream "        ~A daddr ~A ~A dport ~D accept~%" family host proto port)
+            (loop for prefix in '("ip" "ip6") for set in '("v4" "v6") do
+              (format stream "        ~A daddr @~A_~D ~A dport ~D accept~%"
+                      prefix set (position host domains :test #'equal) proto port)))))))
 
 (defun render-firewall (policy)
   "Replace only our inet table atomically; preserve other tables, including bans."

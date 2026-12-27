@@ -268,7 +268,7 @@
 
 (fiveam:test network-security
   (fiveam:signals error (hearth:firewall :incoming '((:tcp "22"))))
-  (fiveam:signals error (hearth:firewall :outgoing '((:udp 65536))))
+  (fiveam:signals error (hearth:firewall :outgoing '(("time.example.org" :udp 65536))))
   (fiveam:signals error (hearth:firewall :incoming '((:all 22))))
   (fiveam:signals error (hearth:ssh-protection :max-retries 0))
   (let* ((machine (sample-machine)) (policy (hearth::machine-firewall machine))
@@ -315,10 +315,11 @@
          (unit (hearth:render-service-unit (first (hearth::machine-applications machine))))
          (plan (hearth:make-plan machine '(:release "trixie"))))
     (dolist (text '("User=web" "ProtectSystem=strict" "PrivateTmp=true" "PrivateDevices=true"
-                    "ReadWritePaths=/srv/hearth/applications/web" "HEARTH_DATA=/srv/hearth/applications/web"
+                    "ReadWritePaths=/srv/hearth/applications/web"
                     "Requires=hearth-provider-db.service" "After=wg-quick@private.service"
                     "PGDATABASE=shop" "PGUSER=web" "PGHOST=/run/hearth-db" "MESSAGE=100%% $cash"))
       (fiveam:is (search text unit)))
+    (fiveam:is (= 5 (cl-ppcre:count-matches "(?m)^Environment=" unit)))
     (fiveam:is (member :provision (kinds plan)))
     (fiveam:is (member :configure-backup (kinds plan)))
     (fiveam:is (member "postgresql-17" (hearth::required-packages machine) :test #'equal))
@@ -330,8 +331,9 @@
     (fiveam:signals error (hearth:machine :services (list db)
                                           :applications (list app (hearth:application "worker" :user "web" :run '("true")))))
     (fiveam:signals error (hearth:machine :applications (list app) :services (list app)))
-    (fiveam:signals error (hearth:machine :applications
-                                          (list (hearth:application "web" :run '("true") :environment '(("HEARTH_DATA" "/"))))))
+    (fiveam:signals error (hearth:machine :services (list db) :applications
+                                          (list (hearth:application "web" :run '("true") :environment '(("PGHOST" "elsewhere"))
+                                                                    :connects-to '(("db" :database "shop"))))))
     (fiveam:signals error (hearth:application "root" :run '("true")))
     (fiveam:signals error (hearth:application "web" :run '("true") :requires '("bad unit.service")))
     (fiveam:signals error (hearth:application "web" :run '("true") :environment '(("A" "1") ("A" "2"))))
@@ -407,13 +409,20 @@ two"))))
 
 (fiveam:test dns-destination-firewall
   (fiveam:signals error (hearth:firewall :outgoing '((:tcp 443))))
-  (fiveam:signals error (hearth:firewall :outgoing '((:tcp 80 "invalid/host"))))
-  (let* ((policy (hearth:firewall :outgoing '((:tcp 443 "api.example.org")
-                                              (:udp 123 "time.example.org")
-                                              (:tcp 8443 "192.0.2.1") (:tcp 8443 "fd42::1"))))
+  (fiveam:signals error (hearth:firewall :outgoing '(("example.org" :tcp))))
+  (fiveam:signals error (hearth:firewall :outgoing '(("example.org" :tcp 80 0))))
+  (let* ((policy (hearth:firewall :outgoing '(("example.org" :tcp 443 80) ("example.org" :tcp 80))))
+         (grouped (getf (hearth::firewall-data policy) :outgoing)))
+    (fiveam:is (equal '(("example.org" :tcp 80 443)) grouped))
+    (fiveam:is (equal grouped (hearth::firewall-outgoing (apply #'hearth:firewall (hearth::firewall-data policy))))))
+  (fiveam:signals error (hearth:firewall :outgoing '(("invalid/host" :tcp 80))))
+  (let* ((policy (hearth:firewall :outgoing '(("api.example.org" :tcp 80 443)
+                                              ("time.example.org" :udp 123)
+                                              ("192.0.2.1" :tcp 8443) ("fd42::1" :tcp 8443))))
          (rules (hearth::render-firewall policy)))
     (fiveam:is (search "nftset=/api.example.org/4#inet#hearth#v4_0,6#inet#hearth#v6_0"
                        (hearth::render-dnsmasq policy)))
+    (fiveam:is (search "ip daddr @v4_0 tcp dport 80 accept" rules))
     (fiveam:is (search "ip daddr @v4_0 tcp dport 443 accept" rules))
     (fiveam:is (search "ip6 daddr @v6_1 udp dport 123 accept" rules))
     (fiveam:is (search "ip6 daddr fd42::1 tcp dport 8443 accept" rules))

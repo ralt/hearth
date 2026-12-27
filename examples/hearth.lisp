@@ -1,18 +1,20 @@
 (in-package :hearth-user)
 
-;; This is trusted administrator code. Its result describes the desired machine;
-;; constructing it performs no package installation or service activation.
+;; Maple serves the website on loopback. Keep the administrator keys and
+;; SSH port from your own machine's generated configuration when deploying.
 (machine
- :firewall (firewall :incoming '((:tcp 22) (:tcp 80) (:tcp 443))
-                     :outgoing '((:tcp 80 "deb.debian.org") (:tcp 443 "deb.debian.org") (:tcp 443 "security.debian.org") (:udp 123 "debian.pool.ntp.org")))
- :acme-email "you@example.com"
+ :name "Maple"
  :release "trixie"
- :packages '("ca-certificates" "git")
+ :firewall (firewall
+            :incoming '((:tcp 22))
+            :outgoing '(("deb.debian.org" :tcp 80 443)
+                        ("security.debian.org" :tcp 443)
+                        ("debian.pool.ntp.org" :udp 123)))
  :maintenance (maintenance :start "04:00" :end "05:00" :timezone "Europe/Paris")
  :applications
  (list (application "website"
-                :packages '("build-essential" "pkg-config" "libssl-dev")
-                :build '(("make"))
-                :run '("./bin/website" "--port" "8080")
-                :port 8080
-                :hostname "example.com")))
+                    :directory "native-app"
+                    :packages '("build-essential" "pkg-config" "libssl-dev")
+                    :build '(("make"))
+                    :run '("./bin/website")
+                    :port 8080)))

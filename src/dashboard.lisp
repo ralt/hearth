@@ -96,7 +96,11 @@
                                                                  (t "unknown")))))))
 
 (defun dashboard-rule (rule)
-  (json-object "protocol" (string-downcase (symbol-name (first rule))) "port" (second rule) "host" (third rule)))
+  (json-object "protocol" (string-downcase (symbol-name (first rule))) "port" (second rule)))
+
+(defun dashboard-destination (rule)
+  (destructuring-bind (host protocol . ports) rule
+    (json-object "host" host "protocol" (string-downcase (symbol-name protocol)) "ports" (json-array ports))))
 
 (defun dashboard-configuration (machine runtime journal)
   (when machine
@@ -115,7 +119,7 @@
                                               "open" (if (maintenance-open-p window) :true :false)
                                               "next" (local-time:format-timestring nil (next-maintenance window) :format local-time:+iso-8601-format+))
                    "firewall" (json-object "incoming" (json-array (mapcar #'dashboard-rule (firewall-incoming (machine-firewall machine))))
-                                          "outgoing" (json-array (mapcar #'dashboard-rule (firewall-outgoing (machine-firewall machine)))))
+                                          "outgoing" (json-array (mapcar #'dashboard-destination (firewall-outgoing (machine-firewall machine)))))
                    "protection" (json-object "maxRetries" (ssh-protection-max-retries protection)
                                              "findTime" (ssh-protection-find-time protection) "banTime" (ssh-protection-ban-time protection))
                    "acmeEmail" (machine-acme-email machine) "acmeDirectory" (machine-acme-directory machine)))))

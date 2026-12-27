@@ -151,7 +151,7 @@
   *http-server*)
 
 (defun initial-machine-configuration (name release ports &optional keys)
-  (format nil "(in-package :hearth-user)~%~%;; Outgoing rules apply to non-root sockets. Edit the rules here, then push.~%(machine :name ~S :release ~S~%~A~A :firewall (firewall :incoming '(~{(:tcp ~D)~^ ~})~%                     :outgoing '((:tcp 80 \"deb.debian.org\") (:tcp 443 \"deb.debian.org\") (:tcp 443 \"security.debian.org\") (:udp 123 \"debian.pool.ntp.org\"))))~%"
+  (format nil "(in-package :hearth-user)~%~%;; List the domains your apps and Debian tools need under :outgoing.~%(machine :name ~S :release ~S~%~A~A :firewall (firewall :incoming '(~{(:tcp ~D)~^ ~})~%                     :outgoing '((\"deb.debian.org\" :tcp 80 443)~%                                 (\"security.debian.org\" :tcp 443)~%                                 (\"debian.pool.ntp.org\" :udp 123))))~%"
           name release (if *bootstrap-volume*
                            (let ((*print-case* :downcase))
                              (format nil " :data-volume (data-volume ~S ~S~@[ :backup (s3 ~{~S ~S~^ ~})~])~%"
