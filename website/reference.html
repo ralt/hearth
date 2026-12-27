@@ -48,7 +48,7 @@
 <tr><td><code>:user</code></td><td>Build and runtime account, defaults to the service name. Each application gets a dedicated system user with no login shell. Sharing users and reusing unmanaged accounts are rejected. <code>git</code> is reserved for repository transport.</td></tr>
 <tr><td><code>:directory</code></td><td>Working directory for both build and runtime, default <code>"."</code> (repository root). Relative to the release, must exist in Git, and cannot escape through parent traversal or a symlink.</td></tr>
 <tr><td><code>:packages</code></td><td>Debian packages needed to build and run, default empty. Language dependencies require explicit build commands.</td></tr>
-<tr><td><code>:build</code></td><td>Ordered list of argument arrays, e.g. <code>'(("make"))</code>. Default empty. Runs as the service user; finished releases become root-owned.</td></tr>
+<tr><td><code>:build</code></td><td>Ordered list of argument arrays, e.g. <code>'(("make"))</code>. Default empty. Runs as the app user. The runtime sees the release read-only.</td></tr>
 <tr><td><code>:run</code></td><td>One argument array, e.g. <code>'("./bin/web")</code>. Required except for a static-only site. No implicit shell expansion. Relative executables resolve under <code>:directory</code>.</td></tr>
 <tr><td><code>:port</code></td><td>HTTP health-check and proxy port, 1–65535. Optional for workers or static sites. Your app must bind to <code>127.0.0.1</code> itself. No port environment variable is injected.</td></tr>
 <tr><td><code>:hostname</code></td><td>Optional lowercase DNS name, no scheme, port, or wildcard. Requires explicit incoming HTTP/HTTPS firewall rules. Each hostname belongs to one service.</td></tr>

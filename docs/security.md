@@ -112,7 +112,7 @@ the new controller. Missing SSH access is rejected rather than silently opened.
 Applications have distinct system accounts. Existing accounts must be managed
 by Hearth for that application. The systemd unit grants persistent writes to
 the entire `/srv/hearth/applications/<name>/` directory and provides private
-temporary storage. Releases are separate and root-owned. Filesystem isolation
+temporary storage. The runtime sees releases as read-only. Filesystem isolation
 does not restrict application access to network services or shared sockets.
 The build runs as the application account with a writable build directory.
 

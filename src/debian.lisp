@@ -93,7 +93,7 @@
                path)))
       (append (loop for provider in (machine-services machine)
                     collect (emit (provider-unit (provider-name provider))
-                                  (render-provider-unit provider (machine-release machine))))
+                                  (render-provider-unit provider (machine-release machine) machine)))
               (loop for app in (machine-applications machine)
                     when (service-run app)
                       collect (emit (format nil "hearth-~A.service" (service-name app))

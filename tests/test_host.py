@@ -70,7 +70,7 @@ class HostTests(unittest.TestCase):
             for name in ("a" * 64, "b" * 64):
                 release = base / "releases" / name
                 release.mkdir(parents=True)
-                (release / ".hearth-built").touch()
+                (release.parent / ("." + name + ".built")).touch()
             volume.finish_release("app", "a" * 64, "1")
             self.assertTrue(data.is_dir())
             self.assertFalse(release.exists())

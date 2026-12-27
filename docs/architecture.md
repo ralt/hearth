@@ -55,7 +55,7 @@ amd64 host while foreign-architecture packages remain distinct.
 ## Service lifetime and data
 
 Each application process has a separate account, release directory, and systemd unit.
-The build runs as that account, then the finished release becomes root-owned.
+That account extracts and builds the release. The runtime sees it read-only.
 The application remains an ordinary native process. There are no containers or
 private system-library stores.
 

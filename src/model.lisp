@@ -126,7 +126,7 @@
   (%postgresql :name name :databases databases :users users))
 
 (defgeneric provider-data (provider))
-(defgeneric render-provider-unit (provider release))
+(defgeneric render-provider-unit (provider release &optional machine))
 (defgeneric provider-packages (provider release))
 (defgeneric provider-environment (provider app &rest options))
 (defgeneric provision (provider machine))
@@ -149,6 +149,28 @@
     (error "PostgreSQL requires a declared database and a role matching the application user."))
   (list (list "PGHOST" (format nil "/run/hearth-~A" (provider-name db)))
         (list "PGDATABASE" database) (list "PGUSER" user) (list "PGPORT" "5432")))
+
+(defstruct (valkey (:include provider) (:constructor %valkey)))
+
+(defun valkey (name)
+  (unless (and (simple-name-p name) (<= (length name) 31))
+    (error "Invalid Valkey service name."))
+  (%valkey :name name))
+
+(defmethod provider-data ((store valkey))
+  (list :type :valkey :name (provider-name store)))
+
+(defmethod provider-packages ((store valkey) release)
+  (unless (equal release "trixie") (error "Valkey requires Debian Trixie."))
+  '("valkey-server" "valkey-tools"))
+
+(defun valkey-socket (store)
+  (format nil "/run/hearth-~A/valkey.sock" (provider-name store)))
+
+(defmethod provider-environment ((store valkey) app &rest options)
+  (declare (ignore app))
+  (when options (error "Valkey connections take a service name only."))
+  (list (list "VALKEY_SOCKET" (valkey-socket store))))
 
 (defun validate-environment (environment)
   (let ((seen nil))
@@ -196,8 +218,8 @@
   (when (and locations (not hostname)) (error "Web locations require a hostname."))
   (when (and hostname (not port) (or (null locations) (some (lambda (location) (eq :proxy (second location))) locations)))
     (error "A proxy location requires a loopback HTTP port."))
-  (when (or (member (or user name) '("root" "postgres") :test #'equal)
-            (member name '("firewall" "backup" "data" "offline-upgrade") :test #'equal)
+  (when (or (member (or user name) '("root" "postgres" "valkey" "dnsmasq") :test #'equal)
+            (member name '("firewall" "dns" "backup" "data" "offline-upgrade") :test #'equal)
             (uiop:string-prefix-p "provider-" name))
     (error "Reserved application name or account."))
   (validate-environment environment)
@@ -241,6 +263,7 @@
   (let* ((providers (machine-services machine)) (names (mapcar #'provider-name providers)))
     (unless (= (length names) (length (remove-duplicates names :test #'equal)))
       (error "Duplicate infrastructure service."))
+    (dolist (provider providers) (provider-packages provider (machine-release machine)))
     (dolist (app (machine-applications machine))
       (setf (service-bindings app)
             (loop for spec in (service-connects-to app)

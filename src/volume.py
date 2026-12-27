@@ -100,14 +100,17 @@ def initialize(source, restore=None):
 def finish_release(name, fingerprint, keep):
     base = ROOT / "deployments" / name
     release = base / "releases" / fingerprint
-    require((release / ".hearth-built").is_file(), "Missing completed release")
+    def marker(path):
+        return path.with_name("." + path.name + ".built")
+    require(marker(release).is_file(), "Missing completed release")
     link = base / ".next"
     link.unlink(missing_ok=True)
     link.symlink_to("releases/" + fingerprint)
     link.replace(base / "current")
     others = [p for p in release.parent.iterdir() if p != release and not p.is_symlink()
-              and p.is_dir() and len(p.name) == 64 and (p / ".hearth-built").is_file()]
+              and p.is_dir() and len(p.name) == 64 and marker(p).is_file()]
     for old in sorted(others, key=lambda p: p.stat().st_mtime, reverse=True)[int(keep)-1:]:
+        marker(old).unlink()
         shutil.rmtree(old)
 
 

@@ -203,18 +203,27 @@ Compared with the running VM's inventory to conservatively trigger a rebuild whe
 (defun build-service (service source revision input)
   (let* ((name (service-name service))
          (release (pathname (format nil "/srv/hearth/deployments/~A/releases/~A/" name input)))
-         (marker (merge-pathnames ".hearth-built" release))
+         (parent (uiop:pathname-parent-directory-pathname release))
+         (marker (merge-pathnames (format nil ".~A.built" input) parent))
          (archive (state-path (format nil "~A-source.tar" name))))
+    ;; Only root can create releases and completion markers. Allow traversal
+    ;; by this application's group and, for static sites, the Nginx worker.
+    (host-command (list "install" "-d" "-m" "0710" "-o" "root" "-g" (service-user service) (namestring parent)))
+    (when (probe-file #P"/usr/bin/setfacl")
+      (host-command (list "setfacl" "-b" (namestring parent)))
+      (when (find :root (service-locations service) :key #'second)
+        (host-command (list "setfacl" "-m" "u:www-data:--x" (namestring parent)))))
     (unless (probe-file marker)
       (when (probe-file release) (uiop:delete-directory-tree release :validate t))
-      (ensure-directories-exist release)
+      (host-command (list "install" "-d" "-m" "0750" "-o" (service-user service)
+                          "-g" (service-user service) (namestring release)))
       (host-command (append '("git") (trusted-git-options source)
                             (list "archive" "--format=tar" (format nil "--output=~A" archive) revision)) :directory source)
       (unwind-protect
-           (host-command (list "tar" "--extract" "--file" (namestring archive) "--no-same-owner"
-                               "--directory" (namestring release)))
+           (uiop:run-program (list "runuser" "-u" (service-user service) "--" "tar" "--extract"
+                                   "--no-same-owner" "--directory" (namestring release))
+                             :input archive :directory #P"/" :error-output *error-output*)
         (when (probe-file archive) (delete-file archive)))
-      (host-command (list "chown" "-R" (service-user service) (namestring release)))
       (dolist (command (service-build service))
         (host-command (append (list "systemd-run" "--quiet" "--wait" "--pipe" "--collect"
                                     "--uid" (service-user service) "--property=ProtectSystem=strict"
@@ -224,9 +233,6 @@ Compared with the running VM's inventory to conservatively trigger a rebuild whe
                                     "--" "env" "HOME=/tmp"
                                     "PATH=/usr/local/bin:/usr/bin:/bin") command)
                        :directory (service-working-directory service release)))
-      ;; Application users can execute the finished release, but cannot modify
-      ;; its contents after the build or forge the build-complete marker.
-      (host-command (list "chown" "-R" "root:root" (namestring release)))
       (write-text-file marker (format nil "~A~%" input)))
     release))
 
@@ -269,7 +275,6 @@ Compared with the running VM's inventory to conservatively trigger a rebuild whe
 
 (defun apply-services (machine observed source revision)
   (dolist (service (machine-applications machine))
-    (ensure-service-user service)
     (let* ((input (build-input service observed revision (machine-release machine)))
            (prior (find (service-name service) (getf *apply-state* :applications)
                          :key (lambda (x) (getf x :name)) :test #'equal)))
@@ -343,7 +348,7 @@ The caller must deliberately choose this entry point; planning never calls it."
                    (return-from apply-configuration :deferred))
                  (when (machine-name machine) (set-machine-name (machine-name machine) *apply-root*))
                  (when upgrading
-                   (when (machine-services machine)
+                   (when (some #'postgresql-p (machine-services machine))
                      (error "Migrate PostgreSQL before a Debian major release change."))
                    (let ((options (configure-release-sources target)))
                      (apply #'apt-command "update" options)
@@ -353,8 +358,7 @@ The caller must deliberately choose this entry point; planning never calls it."
                  (when (reconcile-apt-policy machine)
                    (setf refreshed t)
                    (save-apply-state :last-package-check 0))
-                 (when (machine-services machine)
-                   (disable-automatic-cluster))
+                 (prepare-provider-packages machine)
                  (when missing
                    (unless refreshed (apt-command "update") (setf refreshed t))
                    (when (installation-upgrades-p missing)
@@ -383,6 +387,7 @@ The caller must deliberately choose this entry point; planning never calls it."
                      (setf controller-rebuilt-now t))
                    (setf observed after))
                  (save-apply-state :phase :applying-services :desired-revision revision)
+                 (mapc #'ensure-service-user (machine-applications machine))
                  (apply-providers machine)
                  (apply-services machine observed source revision)
                  (when (routing-needed-p machine (routing-observation))

@@ -100,7 +100,7 @@ A push can be accepted while a deployment is pending or failing.
 Keep Debian writable for administration. Run applications with systemd
 `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true` and
 `NoNewPrivileges=true`. Allow persistent writes only to the application's
-automatic directory, exposed as `HEARTH_DATA`. Keep releases root-owned after builds. Isolate
+automatic directory, exposed as `HEARTH_DATA`. Mount releases read-only for the running application. Isolate
 build-time writes to staging and temporary storage. Restrict access to other
 applications' data, the repository and database files through ownership and
 permissions. Recreate runtime files and caches. Host logs are disposable by

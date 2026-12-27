@@ -104,9 +104,10 @@
       (json-object "name" (machine-name machine) "release" (machine-release machine)
                    "packages" (json-array (machine-packages machine))
                    "services" (json-array (loop for db in (machine-services machine)
-                                                collect (json-object "name" (provider-name db) "type" "postgresql"
-                                                                     "databases" (json-array (postgresql-databases db))
-                                                                     "users" (json-array (postgresql-users db)))))
+                                                for data = (provider-data db)
+                                                collect (json-object "name" (provider-name db) "type" (string-downcase (symbol-name (getf data :type)))
+                                                                     "databases" (json-array (getf data :databases))
+                                                                     "users" (json-array (getf data :users)))))
                    "applications" (json-array (mapcar (lambda (service) (dashboard-service service runtime journal)) (machine-applications machine)))
                    "administrators" (json-array (machine-administrators machine))
                    "maintenance" (json-object "start" (maintenance-start window) "end" (maintenance-end window)

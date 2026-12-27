@@ -106,8 +106,7 @@ accounts, persistent directories, and a loopback HTTP root for health checks.
 Secret injection, database migration recipes, and custom health paths remain
 unfinished.
 
-Builds run as the application user. Finished release directories become root-owned
-before activation. A failed health check restores the prior unit and attempts
+Builds run as the application user. The running application sees its release as read-only. A failed health check restores the prior unit and attempts
 to restart its release. Removing an application stops and disables it, preserving
 its data and release directories.
 
@@ -182,8 +181,10 @@ and cannot escape the release through `..` or a directory symlink.
 The application's user defaults to its name, so `:user "api"` is optional here.
 Hearth creates a system account if needed, with no interactive login shell.
 Build commands and the running application use that account. The Git transport
-account is reserved and cannot be used for applications. After building, Hearth
-makes the release root-owned so the application cannot rewrite its installed code.
+account is reserved and cannot be used for applications. Hearth extracts the archive as the app user. The root-owned `releases/`
+directory grants traversal to the app group and to Nginx for static sites.
+The runtime sandbox makes the code read-only without changing ownership
+throughout the build tree.
 
 `:build` is a list of argument arrays, executed in order. `:run` is one argument
 array. Shell syntax is not interpreted: `"cd"`, `"&&"`, and `"$HOME"` are not

@@ -67,6 +67,28 @@ WantedBy=multi-user.target
   (write-text-file #P"/etc/postgresql-common/createcluster.d/hearth.conf"
                    (format nil "create_main_cluster = false~%")))
 
+(defun prepare-provider-packages (machine)
+  (when (some #'postgresql-p (machine-services machine)) (disable-automatic-cluster))
+  (when (some #'valkey-p (machine-services machine))
+    (when (system-active-p "valkey-server.service")
+      (error "Stop the unmanaged Valkey instance before provisioning."))
+    (unless (probe-file #P"/etc/systemd/system/valkey-server.service")
+      (host-command '("systemctl" "mask" "valkey-server.service")))))
+
+(defun socket-access (provider machine)
+  ;; A fresh RuntimeDirectory is private on every boot. Only declared
+  ;; consumers receive search permission, without directory listing rights.
+  (let ((users (when machine
+                 (loop for app in (machine-applications machine)
+                       when (find (provider-name provider) (service-connects-to app)
+                                  :key #'connection-name :test #'equal)
+                         collect (service-user app)))))
+    (with-output-to-string (out)
+      (format out "RuntimeDirectoryMode=0700~%")
+      (when users
+        (format out "ExecStartPost=+/usr/bin/setfacl -m ~{u:~A:--x~^,~} /run/hearth-~A~%"
+                users (provider-name provider))))))
+
 (defun pg-path (db) (format nil "/srv/hearth/services/~A/data" (provider-name db)))
 (defun pg-socket (db) (format nil "/run/hearth-~A" (provider-name db)))
 
@@ -84,7 +106,7 @@ WantedBy=multi-user.target
   (and (system-active-p (provider-unit (provider-name db)))
        (ignore-errors (equal "1" (pg-query db "SELECT 1")))))
 
-(defmethod render-provider-unit ((db postgresql) release)
+(defmethod render-provider-unit ((db postgresql) release &optional machine)
   (format nil "[Unit]
 Description=Hearth PostgreSQL ~A
 Requires=hearth-data.service
@@ -94,7 +116,7 @@ AssertPathIsMountPoint=/srv/hearth
 Type=notify
 User=postgres
 RuntimeDirectory=hearth-~A
-ExecStart=/usr/lib/postgresql/~A/bin/postgres -D ~A -k ~A -c listen_addresses= -p 5432
+~AExecStart=/usr/lib/postgresql/~A/bin/postgres -D ~A -k ~A -c listen_addresses= -p 5432
 KillSignal=SIGINT
 TimeoutStopSec=180
 Restart=on-failure
@@ -104,7 +126,7 @@ PrivateTmp=true
 NoNewPrivileges=true
 [Install]
 WantedBy=multi-user.target
-" (provider-name db) (provider-name db) (pg-version release) (pg-path db) (pg-socket db) (pg-path db)))
+" (provider-name db) (provider-name db) (socket-access db machine) (pg-version release) (pg-path db) (pg-socket db) (pg-path db)))
 
 (defun pg-consumers (db machine database)
   (loop for app in (machine-applications machine)
@@ -137,7 +159,7 @@ WantedBy=multi-user.target
     (let* ((hba (pathname (concatenate 'string path "/pg_hba.conf")))
            (rules (render-peer-access db machine))
            (reload (not (and (probe-file hba) (equal (uiop:read-file-string hba) rules))))
-           (changed (install-unit unit (render-provider-unit db (machine-release machine)))))
+           (changed (install-unit unit (render-provider-unit db (machine-release machine) machine))))
       (when reload (write-text-file hba rules))
       (if (system-active-p unit)
           (cond (changed (host-command (list "systemctl" "restart" unit)))
@@ -159,6 +181,48 @@ WantedBy=multi-user.target
                                  (if grant "GRANT" "REVOKE") database (if grant "TO" "FROM") user))
             (pg-query db (format nil "~A CREATE ON SCHEMA public ~A \"~A\""
                                  (if grant "GRANT" "REVOKE") (if grant "TO" "FROM") user) database)))))))
+
+(defun valkey-path (store)
+  (format nil "/srv/hearth/services/~A/valkey" (provider-name store)))
+
+(defmethod render-provider-unit ((store valkey) release &optional machine)
+  (declare (ignore release))
+  (format nil "[Unit]
+Description=Hearth Valkey ~A
+Requires=hearth-data.service
+After=hearth-data.service
+AssertPathIsMountPoint=/srv/hearth
+[Service]
+Type=notify
+User=valkey
+RuntimeDirectory=hearth-~A
+~AExecStart=/usr/bin/valkey-server --supervised systemd --daemonize no --port 0 --unixsocket ~A --unixsocketperm 777 --dir ~A --appendonly yes
+Restart=on-failure
+ProtectSystem=strict
+ReadWritePaths=~A
+PrivateTmp=true
+NoNewPrivileges=true
+[Install]
+WantedBy=multi-user.target
+" (provider-name store) (provider-name store) (socket-access store machine)
+    (valkey-socket store) (valkey-path store) (valkey-path store)))
+
+(defmethod provider-healthy-p ((store valkey))
+  (and (system-active-p (provider-unit (provider-name store)))
+       (ignore-errors
+         (equal '("PONG") (uiop:run-program (list "valkey-cli" "-s" (valkey-socket store) "PING")
+                                            :output :lines)))))
+
+(defmethod provision ((store valkey) machine)
+  (let ((unit (provider-unit (provider-name store))) (path (valkey-path store)))
+    (host-command (list "install" "-d" "-m" "0700" "-o" "valkey" "-g" "valkey" path))
+    (when (and (local-guest-p) (not (system-active-p unit)))
+      (host-command (list "chown" "-R" "valkey:valkey" path)))
+    (let ((changed (install-unit unit (render-provider-unit store (machine-release machine) machine))))
+      (if (system-active-p unit)
+          (when changed (host-command (list "systemctl" "restart" unit)))
+          (host-command (list "systemctl" "enable" "--now" unit))))
+    (unless (provider-healthy-p store) (error "Unhealthy Valkey service ~A." unit))))
 
 (defun apply-providers (machine)
   (let ((desired (mapcar #'provider-data (machine-services machine))))
@@ -251,7 +315,7 @@ ExecStart=/usr/bin/python3 /usr/local/lib/hearth/offline.py apply
                              :services (getf *apply-state* :services)))
     (write-text-file (merge-pathnames "active.json" directory)
                      (json-text (json-object "revision" revision "release" (machine-release machine)
-                                             "postgres" (when (machine-services machine) (pg-version (machine-release machine)))))
+                                             "postgres" (when (some #'postgresql-p (machine-services machine)) (pg-version (machine-release machine)))))
                      :mode #o600)))
 
 (defun configure-backup (machine)
@@ -320,7 +384,7 @@ WantedBy=timers.target
            (unless (equal (machine-release machine) (os-release-value "VERSION_CODENAME"))
              (error "Guest image and configuration release must match."))
            (reconcile-apt-policy machine)
-           (when (machine-services machine) (disable-automatic-cluster))
+           (prepare-provider-packages machine)
            (when missing (install-new-packages missing)))))
   0)
 
