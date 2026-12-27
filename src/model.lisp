@@ -112,6 +112,10 @@
 (defun volume-source (volume)
   (or (getf volume :device) (princ-to-string (getf volume :size-gib))))
 
+(defun volume-growth-p (old new)
+  (and old (every #'digit-char-p old) (every #'digit-char-p new)
+       (< (parse-integer old) (parse-integer new))))
+
 (defstruct (provider (:constructor nil)) name)
 (defstruct (postgresql (:include provider) (:constructor %postgresql)) databases users)
 

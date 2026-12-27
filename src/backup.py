@@ -47,7 +47,7 @@ def compressed(source, size, digest, check=check_snapshot):
     check()
 
 
-def upload(s3, bucket, key, chunks, part_size):
+def upload(s3, bucket, key, chunks, part_size, finish_read=None):
     obj = dict(Bucket=bucket, Key=key)
     upload_id = s3.create_multipart_upload(**obj)["UploadId"]
     parts, buffer, length = [], bytearray(), 0
@@ -61,11 +61,15 @@ def upload(s3, bucket, key, chunks, part_size):
         buffer.clear()
 
     try:
-        for chunk in chunks:
-            length += len(chunk)
-            buffer.extend(chunk)
-            if len(buffer) >= part_size:
-                send()
+        try:
+            for chunk in chunks:
+                length += len(chunk)
+                buffer.extend(chunk)
+                if len(buffer) >= part_size:
+                    send()
+        finally:
+            if finish_read:
+                finish_read()
         if buffer:
             send()
         s3.complete_multipart_upload(**obj, UploadId=upload_id, MultipartUpload={"Parts": parts})
@@ -104,16 +108,27 @@ def backup(root, bucket, prefix, retain):
                              "--git-dir=/srv/hearth/repository.git", "rev-parse", "refs/heads/main"),
                     format=1, filesystem="ext4", bytes=int(run("blockdev", "--getsize64", LV)),
                     packages=run("dpkg-query", "-W").splitlines())
-        run("lvcreate", "-s", "--addtag", "hearth_backup", "-n", "backup", "-l", "100%FREE", LV)
+        run("lvcreate", "-s", "-pr", "--addtag", "hearth_backup", "-n", "backup", "-l", "100%FREE", LV)
+    source = None
+    released = False
+
+    def release():
+        nonlocal released
+        if not released:
+            if source is not None:
+                source.close()
+            cleanup()
+            released = True
+
     try:
         check_snapshot()
         digest = hashlib.sha256()
-        with open(SNAP, "rb", buffering=0) as source:
-            info["compressed"] = upload(s3, bucket, key + ".gz", compressed(source, info["bytes"], digest),
-                                        max(8 * 1024**2, info["bytes"] // 9500))
+        source = open(SNAP, "rb", buffering=0)
+        info["compressed"] = upload(s3, bucket, key + ".gz", compressed(source, info["bytes"], digest),
+                                    max(8 * 1024**2, info["bytes"] // 9500), finish_read=release)
         info["sha256"] = digest.hexdigest()
     finally:
-        cleanup()
+        release()
     s3.put_object(Bucket=bucket, Key=key + ".json", Body=json.dumps(info).encode())
     for old in manifests(s3, bucket, prefix)[:-int(retain)]:
         s3.delete_object(Bucket=bucket, Key=old)
@@ -147,4 +162,7 @@ def restore(bucket, prefix, selector, target):
 if __name__ == "__main__":
     with open("/run/hearth-backup.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        backup(Path(sys.argv[1]), *sys.argv[2:])
+        if sys.argv[1:] == ["cleanup"]:
+            cleanup()
+        else:
+            backup(Path(sys.argv[1]), *sys.argv[2:])

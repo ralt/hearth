@@ -43,6 +43,16 @@ class HostTests(unittest.TestCase):
         s3.abort_multipart_upload.assert_called_once()
         s3.complete_multipart_upload.assert_not_called()
 
+    @patch("backup.client")
+    def test_snapshot_released_before_final_upload(self, client):
+        s3 = client()
+        events = []
+        s3.upload_part.side_effect = lambda **kw: events.append("part") or {"ETag": "ok"}
+        s3.complete_multipart_upload.side_effect = lambda **kw: events.append("complete")
+        s3.head_object.return_value = {"ContentLength": 3}
+        backup.upload(s3, "bucket", "test", [b"abc"], 10, lambda: events.append("release"))
+        self.assertEqual(events, ["release", "part", "complete"])
+
     @patch("backup.manifests", return_value=["test.json"])
     @patch("backup.client")
     def test_restore_and_corruption(self, client, manifests):

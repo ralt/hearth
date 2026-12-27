@@ -334,6 +334,7 @@ MemoryHigh=192M
 UMask=0077
 EnvironmentFile=-/etc/hearth/backup.env
 ExecStart=/usr/bin/python3 /usr/local/lib/hearth/backup.py ~A ~A ~A ~A
+ExecStopPost=/usr/bin/python3 /usr/local/lib/hearth/backup.py cleanup
 " (unit-argument (namestring *apply-root*)) (getf policy :bucket)
  (unit-argument (concatenate 'string (getf policy :prefix) "hearth/")) (getf policy :retain)))
            (let ((changed (install-unit "hearth-backup.timer"

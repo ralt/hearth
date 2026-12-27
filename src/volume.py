@@ -57,6 +57,56 @@ def mount(config):
     verify(config)
 
 
+def save_config(config):
+    temp = CONFIG.with_suffix(".tmp")
+    temp.write_text(json.dumps(config))
+    temp.replace(CONFIG)
+
+
+def grow(config, source):
+    """Expand from the outside in. Each step is safe to repeat after interruption."""
+    verify(config)
+    attached = "device" in config
+    if attached:
+        require(config["device"] == source, "Cannot change data device")
+        capacity = int(run("blockdev", "--getsize64", source))
+        old = config["capacity"]
+    else:
+        require(source.isdecimal() and 1 <= int(source) <= 65536, "Invalid volume size")
+        capacity = int(source) * GIB
+        old = config.get("bytes", config["size"] * GIB)
+    require(capacity >= old, "Cannot shrink data volume")
+    if capacity == old:
+        return
+    require("backup" not in run("lvs", "--noheadings", "-o", "lv_name", "hearth").split(),
+            "Retry growth after backup")
+    path = device(config)
+    require(uuid(path) == config["pv"], "Wrong Hearth physical volume")
+    if not attached:
+        with IMAGE.open("r+b") as image:
+            length = capacity * 5 // 4 + 16 * 1024**2
+            require(os.fstat(image.fileno()).st_size <= length, "Refusing to shrink backing file")
+            image.truncate(length)
+            os.fsync(image.fileno())
+        run("losetup", "--set-capacity", path)
+    run("pvresize", path)
+    if attached:
+        extents = int(run("vgs", "--noheadings", "-o", "vg_extent_count", "hearth")) * 4 // 5
+        extent = int(run("vgs", "--noheadings", "--units", "b", "--nosuffix", "-o", "vg_extent_size", "hearth"))
+        target = extents * extent
+        config["capacity"] = capacity
+    else:
+        target = capacity
+        config["size"] = int(source)
+        config.pop("bytes", None)
+    current = int(run("blockdev", "--getsize64", LV))
+    require(current <= target, "Refusing to shrink logical volume")
+    if current < target:
+        run("lvextend", "-L", str(target) + "B", LV)
+    run("resize2fs", LV)
+    save_config(config)
+
+
 def initialize(source, restore=None):
     config = {"device": source} if source.startswith("/dev/") else {"size": int(source)}
     if CONFIG.exists():
@@ -93,7 +143,9 @@ def initialize(source, restore=None):
         run("mkfs.ext4", "-q", LV)
     config.update(uuid=uuid(LV), pv=uuid(path))
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG.write_text(json.dumps(config))
+    if "device" in config:
+        config["capacity"] = int(run("blockdev", "--getsize64", path))
+    save_config(config)
     mount(config)
 
 
@@ -132,6 +184,8 @@ if __name__ == "__main__":
         initialize(*args)
     elif command == "mount":
         mount(json.loads(CONFIG.read_text()))
+    elif command == "grow":
+        grow(json.loads(CONFIG.read_text()), *args)
     elif command == "verify":
         saved = json.loads(CONFIG.read_text())
         verify(saved)

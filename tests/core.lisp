@@ -358,6 +358,7 @@ two"))))
     (fiveam:is (search "local all all reject" rules))
     (fiveam:is (search "/usr/lib/postgresql/17/bin/postgres" (hearth::render-provider-unit db "trixie")))
     (fiveam:is (search "/usr/lib/postgresql/15/bin/postgres" (hearth::render-provider-unit db "bookworm")))
+    (fiveam:is (member :grow-volume (kinds (hearth:make-plan machine '(:release "trixie" :volume-source "4")))))
     (fiveam:is (hearth:plan-blockers (hearth:make-plan machine '(:release "trixie" :volume-source "42"))))
     (fiveam:is (member :provision
                        (kinds (hearth:make-plan machine (list :release "trixie" :stopped-providers '("db")
